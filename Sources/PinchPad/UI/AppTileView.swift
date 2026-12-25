@@ -139,11 +139,11 @@ final class AppTileView: NSView {
         titleLabel.textColor = NSColor.white.withAlphaComponent(0.96)
         titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.65)
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        shadow.shadowBlurRadius = 3
-        titleLabel.shadow = shadow
+        titleLabel.wantsLayer = true
+        titleLabel.layer?.shadowColor = NSColor.black.withAlphaComponent(0.70).cgColor
+        titleLabel.layer?.shadowOffset = CGSize(width: 0, height: -1)
+        titleLabel.layer?.shadowRadius = 2.5
+        titleLabel.layer?.shadowOpacity = 1.0
         addSubview(titleLabel)
 
         configureContent()

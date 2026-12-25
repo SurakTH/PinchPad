@@ -17,6 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var overlayController: OverlayWindowController?
     private var settingsController: SettingsWindowController?
     private var interactiveState: InteractiveGestureState = .none
+    private var warmPurgeWorkItem: DispatchWorkItem?
+    private var catalogDirtyForWarmOverlay = false
+    private var screenObserver: NSObjectProtocol?
+
+    private var isOverlayVisible: Bool {
+        overlayController?.isPresented == true
+    }
 
     private var statusItem: NSStatusItem?
     private var memoryMenuItem: NSMenuItem?
@@ -26,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        refreshCatalog()
+        refreshCatalog(isInitialLaunch: true)
         scanner.startWatching(
             scanHomeContainers: settings.scanHomeContainers,
             customFolders: settings.customFolders
@@ -34,14 +41,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshCatalog()
         }
 
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            if !self.isOverlayVisible {
+                self.purgeWarmOverlay()
+            }
+            WallpaperBackdropService.prewarm(for: NSScreen.screens)
+        }
+
         setupMenuBar()
         setupGestures()
+        updateGestureFilter()
         LaunchAgentManager.setEnabled(settings.launchAtLogin)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            guard let self else { return }
-            IconCache.shared.prewarmMemory(for: self.currentPageApps())
-        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -52,6 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
+        purgeWarmOverlay()
         gestureManager.stop()
         scanner.stopWatching()
     }
@@ -116,10 +136,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        let stateLabel = (overlayController == nil) ? "Idle" : "Open"
+        let stateLabel = isOverlayVisible ? "Open" : "Idle"
         memoryMenuItem?.title = "Memory: \(MemoryMonitor.formattedFootprint()) (\(stateLabel))"
         gestureMenuItem?.title = gestureManager.currentStatus().displayText
         loginMenuItem?.state = settings.launchAtLogin ? .on : .off
+    }
+
+    private func updateGestureFilter() {
+        if isOverlayVisible {
+            let spreadClose = (settings.closeGestureMode == .spread)
+            gestureManager.setFilter(allowPinchIn: !spreadClose, allowSpreadOut: spreadClose)
+        } else {
+            gestureManager.setFilter(allowPinchIn: true, allowSpreadOut: false)
+        }
     }
 
     private func setupGestures() {
@@ -139,12 +168,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let spreadOut = (direction == Int(LG_GESTURE_DIR_SPREAD_OUT.rawValue))
 
         if interactiveState == .none {
-            if pinchIn && overlayController == nil {
-                guard let ctrl = makeOverlayController() else { return }
+            if pinchIn && !isOverlayVisible {
+                guard let (ctrl, screen) = obtainOverlayController() else { return }
                 interactiveState = .opening
-                overlayController = ctrl
-                ctrl.beginInteractiveOpen()
-            } else if overlayController != nil {
+                ctrl.beginInteractiveOpen(screen: screen)
+                updateGestureFilter()
+            } else if isOverlayVisible {
                 if settings.closeGestureMode == .spread && spreadOut {
                     interactiveState = .closing
                 } else if settings.closeGestureMode == .pinchAgain && pinchIn {
@@ -182,15 +211,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func obtainOverlayController() -> (OverlayWindowController, NSScreen)? {
+        warmPurgeWorkItem?.cancel()
+        warmPurgeWorkItem = nil
+
+        guard let metrics = OverlayWindowController.currentScreenMetrics() else {
+            return nil
+        }
+
+        if let existing = overlayController,
+           existing.screenNumber == metrics.number,
+           existing.screenVisibleFrame == metrics.visibleFrame {
+            if catalogDirtyForWarmOverlay {
+                existing.updateCatalog(apps, settings: settings)
+                catalogDirtyForWarmOverlay = false
+            }
+            return (existing, metrics.screen)
+        }
+
+        overlayController?.teardown()
+        overlayController = nil
+        catalogDirtyForWarmOverlay = false
+
+        guard let created = makeOverlayController() else {
+            return nil
+        }
+        overlayController = created
+        return (created, metrics.screen)
+    }
+
+    private func purgeWarmOverlay() {
+        warmPurgeWorkItem?.cancel()
+        warmPurgeWorkItem = nil
+        overlayController?.teardown()
+        overlayController = nil
+        catalogDirtyForWarmOverlay = false
+    }
+
     private func makeOverlayController() -> OverlayWindowController? {
         guard let controller = OverlayWindowController(apps: apps, layoutStore: layoutStore, settings: settings) else {
             return nil
         }
         controller.onDismissed = { [weak self] _ in
             guard let self else { return }
-            self.overlayController = nil
             self.interactiveState = .none
+            self.updateGestureFilter()
             IconCache.shared.trimMemoryCache(keeping: self.currentPageApps())
+
+            self.warmPurgeWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.isOverlayVisible else { return }
+                self.purgeWarmOverlay()
+            }
+            self.warmPurgeWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: work)
         }
         controller.onHideApp = { [weak self] _ in
             self?.refreshCatalog()
@@ -224,17 +298,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return result
     }
 
-    private func refreshCatalog() {
-        apps = scanner.scan(
+    private func refreshCatalog(isInitialLaunch: Bool = false) {
+        scanner.scanAsync(
             scanHomeContainers: settings.scanHomeContainers,
             customFolders: settings.customFolders
-        )
-        layoutStore.reconcile(with: apps, pageCapacity: settings.pageCapacity)
-        overlayController?.updateCatalog(apps, settings: settings)
+        ) { [weak self] scanned in
+            guard let self else { return }
+            self.apps = scanned
+            self.layoutStore.reconcile(with: scanned, pageCapacity: self.settings.pageCapacity)
+            if self.isOverlayVisible {
+                self.overlayController?.updateCatalog(scanned, settings: self.settings)
+                self.catalogDirtyForWarmOverlay = false
+            } else if self.overlayController != nil {
+                self.catalogDirtyForWarmOverlay = true
+            }
+
+            if isInitialLaunch {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    guard let self else { return }
+                    IconCache.shared.prewarmMemory(for: self.currentPageApps())
+                    WallpaperBackdropService.prewarm(for: NSScreen.screens)
+                }
+            }
+        }
     }
 
     func toggleOverlay() {
-        if overlayController != nil {
+        if isOverlayVisible {
             closeOverlay(launchedApp: false)
         } else {
             openOverlay()
@@ -242,9 +332,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func openOverlay() {
-        guard overlayController == nil, let controller = makeOverlayController() else { return }
-        overlayController = controller
-        controller.showOverlay()
+        guard !isOverlayVisible, let (controller, screen) = obtainOverlayController() else { return }
+        controller.showOverlay(screen: screen)
+        updateGestureFilter()
     }
 
     func closeOverlay(launchedApp: Bool) {
@@ -294,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let iconScaleChanged = (abs(updated.iconScale - self.settings.iconScale) > 0.001)
                 let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
                 let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
+                let closeModeChanged = (updated.closeGestureMode != self.settings.closeGestureMode)
                 let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
 
                 self.settings = updated
@@ -311,7 +402,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                     self.refreshCatalog()
                 } else if gridChanged || iconScaleChanged {
-                    self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                    if self.isOverlayVisible {
+                        self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                    } else if self.overlayController != nil {
+                        self.catalogDirtyForWarmOverlay = true
+                    }
+                }
+
+                if closeModeChanged {
+                    self.updateGestureFilter()
                 }
 
                 if pinchChanged {
@@ -338,19 +437,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ctrl.onSortLayout = { [weak self] option in
                 guard let self else { return }
                 self.layoutStore.sortLayout(by: option, apps: self.apps, pageCapacity: self.settings.pageCapacity)
-                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                if self.isOverlayVisible {
+                    self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                } else if self.overlayController != nil {
+                    self.catalogDirtyForWarmOverlay = true
+                }
             }
 
             ctrl.onAutoOrganize = { [weak self] in
                 guard let self else { return }
                 self.layoutStore.autoOrganizeByCategory(apps: self.apps, pageCapacity: self.settings.pageCapacity)
-                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                if self.isOverlayVisible {
+                    self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                } else if self.overlayController != nil {
+                    self.catalogDirtyForWarmOverlay = true
+                }
             }
 
             ctrl.onResetLayout = { [weak self] in
                 guard let self else { return }
                 self.layoutStore.resetLayout(with: self.apps, pageCapacity: self.settings.pageCapacity)
-                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                if self.isOverlayVisible {
+                    self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                } else if self.overlayController != nil {
+                    self.catalogDirtyForWarmOverlay = true
+                }
             }
 
             ctrl.onClosed = { [weak self] in

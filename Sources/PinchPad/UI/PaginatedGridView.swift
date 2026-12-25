@@ -4,6 +4,7 @@ import QuartzCore
 final class PaginatedGridView: NSView {
     var onLaunchApp: ((AppItem) -> Void)?
     var onOpenFolder: ((FolderItem, AppTileView) -> Void)?
+    var onRenameFolder: ((FolderItem, AppTileView) -> Void)?
     var onPageChanged: ((Int, Int) -> Void)?
     var onShowInFinder: ((AppItem) -> Void)?
     var onHideApp: ((AppItem) -> Void)?
@@ -94,10 +95,15 @@ final class PaginatedGridView: NSView {
     }
 
     func reload(apps: [AppItem], columns: Int, rows: Int, iconScale: CGFloat, searchQuery: String) {
+        let newCols = max(4, columns)
+        let newRows = max(3, rows)
+        let newScale = max(0.75, min(1.30, iconScale))
+        let layoutSame = (self.columns == newCols && self.rows == newRows && abs(self.iconScale - newScale) < 0.001)
+
         self.lastApps = apps
-        self.columns = max(4, columns)
-        self.rows = max(3, rows)
-        self.iconScale = max(0.75, min(1.30, iconScale))
+        self.columns = newCols
+        self.rows = newRows
+        self.iconScale = newScale
         self.lastSearchQuery = searchQuery
         self.appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
 
@@ -108,12 +114,26 @@ final class PaginatedGridView: NSView {
             }
             searchResults = nil
         } else {
-            searchResults = fuzzyFilter(apps: apps, query: trimmed)
+            let filtered = fuzzyFilter(apps: apps, query: trimmed)
+            if layoutSame, !pageViews.isEmpty, let prev = searchResults, prev.map(\.id) == filtered.map(\.id) {
+                searchResults = filtered
+                return
+            }
+            searchResults = filtered
             currentPage = 0
         }
 
         selectedIndex = searchResults?.isEmpty == false ? 0 : nil
         rebuildPages()
+    }
+
+    func cancelPendingWork() {
+        lazyPopulateWorkItem?.cancel()
+        lazyPopulateWorkItem = nil
+        reorderDwellTimer?.invalidate()
+        reorderDwellTimer = nil
+        edgeTurnTimer?.invalidate()
+        edgeTurnTimer = nil
     }
 
     private func fuzzyFilter(apps: [AppItem], query: String) -> [AppItem] {
@@ -440,7 +460,7 @@ final class PaginatedGridView: NSView {
             layoutStore.hideApp(appID: app.id)
             onHideApp?(app)
         case (.renameFolder, .folder(let folder, _)):
-            onOpenFolder?(folder, tile)
+            onRenameFolder?(folder, tile)
         default:
             break
         }
@@ -524,7 +544,13 @@ final class PaginatedGridView: NSView {
             ghost.image = snap
             ghost.alphaValue = 0.95
             ghost.wantsLayer = true
-            ghost.layer?.transform = CATransform3DMakeScale(1.06, 1.06, 1.0)
+            let cx = ghost.bounds.midX
+            let cy = ghost.bounds.midY
+            var t = CATransform3DIdentity
+            t = CATransform3DTranslate(t, cx, cy, 0)
+            t = CATransform3DScale(t, 1.06, 1.06, 1.0)
+            t = CATransform3DTranslate(t, -cx, -cy, 0)
+            ghost.layer?.transform = t
             ghost.layer?.shadowColor = NSColor.black.withAlphaComponent(0.45).cgColor
             ghost.layer?.shadowOffset = CGSize(width: 0, height: -4)
             ghost.layer?.shadowRadius = 10

@@ -62,6 +62,10 @@ final class GestureManager {
         lg_mt_set_sensitivity(sensitivity)
     }
 
+    func setFilter(allowPinchIn: Bool, allowSpreadOut: Bool) {
+        lg_mt_set_filter(allowPinchIn, allowSpreadOut)
+    }
+
     func currentStatus() -> Status {
         if !isEnabled {
             return .disabled

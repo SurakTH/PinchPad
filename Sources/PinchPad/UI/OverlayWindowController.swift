@@ -22,6 +22,11 @@ final class OverlayWindowController: NSWindowController {
     private let pageDots = PageDotsView()
     private var folderModal: FolderModalView?
 
+    let screenNumber: CGDirectDisplayID
+    let screenVisibleFrame: NSRect
+    private(set) var isPresented: Bool = false
+    private var isTornDown: Bool = false
+
     private var keyMonitor: Any?
     private var spaceObserver: NSObjectProtocol?
     private var appActivationObserver: NSObjectProtocol?
@@ -29,16 +34,24 @@ final class OverlayWindowController: NSWindowController {
     private var savedPresentationOptions: NSApplication.PresentationOptions = []
     private(set) var currentVisibility: CGFloat = 0.0
 
+    static func currentScreenMetrics() -> (screen: NSScreen, number: CGDirectDisplayID, visibleFrame: NSRect)? {
+        guard let screen = screenUnderMouse() else { return nil }
+        let num = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        return (screen, CGDirectDisplayID(num), screen.visibleFrame)
+    }
+
     init?(apps: [AppItem], layoutStore: LayoutStore, settings: AppSettings) {
-        guard let targetScreen = Self.screenUnderMouse() else {
+        guard let metrics = Self.currentScreenMetrics() else {
             return nil
         }
+        self.screenNumber = metrics.number
+        self.screenVisibleFrame = metrics.visibleFrame
         self.apps = apps
         self.layoutStore = layoutStore
         self.settings = settings
         self.gridView = PaginatedGridView(frame: .zero, layoutStore: layoutStore)
 
-        let frame = targetScreen.frame
+        let frame = metrics.screen.frame
 
         let panel = PinchPadPanel(
             contentRect: frame,
@@ -56,26 +69,7 @@ final class OverlayWindowController: NSWindowController {
         panel.hidesOnDeactivate = false
 
         super.init(window: panel)
-        setupUI(screen: targetScreen)
-        installKeyMonitor()
-        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.dismiss(launchedApp: true, targetZoomOut: 1.0, duration: 0.08)
-        }
-        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let self else { return }
-            let activated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if activated?.bundleIdentifier != Bundle.main.bundleIdentifier {
-                self.dismiss(launchedApp: true, targetZoomOut: 1.0, duration: 0.08)
-            }
-        }
+        setupUI(screen: metrics.screen)
     }
 
     required init?(coder: NSCoder) {
@@ -83,15 +77,7 @@ final class OverlayWindowController: NSWindowController {
     }
 
     deinit {
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-        }
-        if let spaceObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
-        }
-        if let appActivationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
-        }
+        removeActiveObservers()
     }
 
     private static func screenUnderMouse() -> NSScreen? {
@@ -141,7 +127,10 @@ final class OverlayWindowController: NSWindowController {
             self?.launchApp(app)
         }
         gridView.onOpenFolder = { [weak self] folder, _ in
-            self?.openFolder(folder)
+            self?.openFolder(folder, focusTitle: false)
+        }
+        gridView.onRenameFolder = { [weak self] folder, _ in
+            self?.openFolder(folder, focusTitle: true)
         }
         gridView.onPageChanged = { [weak self] current, total in
             guard let self else { return }
@@ -154,15 +143,7 @@ final class OverlayWindowController: NSWindowController {
             self?.dismiss(launchedApp: true)
         }
         gridView.onHideApp = { [weak self] app in
-            guard let self else { return }
-            self.onHideApp?(app)
-            self.gridView.reload(
-                apps: self.apps,
-                columns: self.settings.columns,
-                rows: self.settings.rows,
-                iconScale: CGFloat(self.settings.iconScale),
-                searchQuery: self.searchBar.query
-            )
+            self?.onHideApp?(app)
         }
         gridView.onLayoutMutated = { [weak self] in
             guard let self else { return }
@@ -246,9 +227,82 @@ final class OverlayWindowController: NSWindowController {
         }
     }
 
-    func beginInteractiveOpen() {
-        guard let panel = window else { return }
+    private func installActiveObservers() {
+        if keyMonitor == nil {
+            installKeyMonitor()
+        }
+        if spaceObserver == nil {
+            spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.dismiss(launchedApp: true, targetZoomOut: 1.0, duration: 0.08)
+            }
+        }
+        if appActivationObserver == nil {
+            appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let self else { return }
+                let activated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if activated?.bundleIdentifier != Bundle.main.bundleIdentifier {
+                    self.dismiss(launchedApp: true, targetZoomOut: 1.0, duration: 0.08)
+                }
+            }
+        }
+    }
+
+    private func removeActiveObservers() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+            self.spaceObserver = nil
+        }
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+            self.appActivationObserver = nil
+        }
+    }
+
+    private func prepareForPresentation(screen: NSScreen?) {
+        isClosing = false
+        isPresented = true
+        if let screen {
+            backdropView.configure(for: screen)
+        }
+        if !searchBar.query.isEmpty {
+            searchBar.clear()
+        }
+        closeFolderModal(animated: false)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gridView.layer?.transform = CATransform3DIdentity
+        CATransaction.commit()
+        installActiveObservers()
+    }
+
+    func teardown() {
+        guard !isTornDown else { return }
+        isTornDown = true
+        isPresented = false
+        removeActiveObservers()
+        gridView.cancelPendingWork()
+        closeFolderModal(animated: false)
+        backdropView.clearWallpaper()
+        window?.orderOut(nil)
+        window?.contentView = nil
+    }
+
+    func beginInteractiveOpen(screen: NSScreen? = nil) {
+        guard let panel = window, !isTornDown else { return }
         savedPresentationOptions = NSApp.presentationOptions
+        prepareForPresentation(screen: screen)
         panel.orderFrontRegardless()
         panel.contentView?.layoutSubtreeIfNeeded()
         setGridRasterized(true)
@@ -322,11 +376,12 @@ final class OverlayWindowController: NSWindowController {
         }
     }
 
-    func showOverlay() {
-        guard let panel = window else { return }
+    func showOverlay(screen: NSScreen? = nil) {
+        guard let panel = window, !isTornDown else { return }
         savedPresentationOptions = NSApp.presentationOptions
         NSApp.presentationOptions = [.autoHideMenuBar]
         currentVisibility = 1.0
+        prepareForPresentation(screen: screen)
 
         backdropView.alphaValue = 0
         gridView.alphaValue = 0
@@ -363,24 +418,13 @@ final class OverlayWindowController: NSWindowController {
     }
 
     func dismiss(launchedApp: Bool, targetZoomOut: CGFloat = 1.18, duration: TimeInterval = 0.15) {
-        guard !isClosing, let panel = window else { return }
+        guard !isClosing, isPresented, let panel = window else { return }
         isClosing = true
         currentVisibility = 0.0
 
-        folderModal?.commitRenameIfNeeded()
-
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-            self.keyMonitor = nil
-        }
-        if let spaceObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
-            self.spaceObserver = nil
-        }
-        if let appActivationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
-            self.appActivationObserver = nil
-        }
+        closeFolderModal(animated: false)
+        removeActiveObservers()
+        gridView.cancelPendingWork()
 
         setGridRasterized(true)
         if let layer = gridView.layer {
@@ -406,9 +450,13 @@ final class OverlayWindowController: NSWindowController {
             guard let self else { return }
             self.setGridRasterized(false)
             NSApp.presentationOptions = self.savedPresentationOptions
-            self.backdropView.clearWallpaper()
             panel.orderOut(nil)
-            panel.contentView = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.gridView.layer?.transform = CATransform3DIdentity
+            CATransaction.commit()
+            self.isPresented = false
+            self.isClosing = false
             self.onDismissed?(launchedApp)
         })
     }
@@ -435,12 +483,12 @@ final class OverlayWindowController: NSWindowController {
         dismiss(launchedApp: true)
     }
 
-    private func openFolder(_ folder: FolderItem) {
-        closeFolderModal()
+    private func openFolder(_ folder: FolderItem, focusTitle: Bool = false) {
+        closeFolderModal(animated: false)
         let appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
         let folderApps = folder.appIDs.compactMap { appMap[$0] }
 
-        let modal = FolderModalView(frame: rootContainer.bounds, folder: folder, apps: folderApps)
+        let modal = FolderModalView(frame: rootContainer.bounds, folder: folder, apps: folderApps, focusTitle: focusTitle)
         modal.autoresizingMask = [.width, .height]
         modal.onLaunchApp = { [weak self] app in
             self?.launchApp(app)
@@ -480,15 +528,22 @@ final class OverlayWindowController: NSWindowController {
         folderModal = modal
     }
 
-    private func closeFolderModal() {
-        folderModal?.commitRenameIfNeeded()
-        folderModal?.removeFromSuperview()
+    private func closeFolderModal(animated: Bool = true) {
+        guard let modal = folderModal else { return }
         folderModal = nil
+        modal.commitRenameIfNeeded()
+        if animated {
+            modal.animateOut { [weak modal] in
+                modal?.removeFromSuperview()
+            }
+        } else {
+            modal.removeFromSuperview()
+        }
     }
 
     private func handleEscape() {
         if folderModal != nil {
-            closeFolderModal()
+            closeFolderModal(animated: true)
             return
         }
         if !searchBar.query.isEmpty {
@@ -502,14 +557,19 @@ final class OverlayWindowController: NSWindowController {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window == self.window else { return event }
 
-            if let modal = self.folderModal,
-               let responder = self.window?.firstResponder as? NSTextView,
-               responder.isDescendant(of: modal) {
-                if event.keyCode == 53 {
-                    self.closeFolderModal()
-                    return nil
+            if let modal = self.folderModal {
+                if let responder = self.window?.firstResponder as? NSTextView,
+                   responder.isDescendant(of: modal) {
+                    if event.keyCode == 53 {
+                        self.closeFolderModal(animated: true)
+                        return nil
+                    }
+                    return event
                 }
-                return event
+                if event.keyCode == 53 {
+                    self.closeFolderModal(animated: true)
+                }
+                return nil
             }
 
             switch event.keyCode {

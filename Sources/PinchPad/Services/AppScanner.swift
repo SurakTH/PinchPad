@@ -7,9 +7,20 @@ final class AppScanner {
     private var fileDescriptors: [Int32] = []
     private var debounceWorkItem: DispatchWorkItem?
     private let watchQueue = DispatchQueue(label: "com.local.pinchpad.appscanner.watch", qos: .utility)
+    private let scanQueue = DispatchQueue(label: "com.local.pinchpad.appscanner.scan", qos: .utility)
 
     deinit {
         stopWatching()
+    }
+
+    func scanAsync(scanHomeContainers: Bool, customFolders: [String], completion: @escaping ([AppItem]) -> Void) {
+        scanQueue.async { [weak self] in
+            guard let self else { return }
+            let items = self.scan(scanHomeContainers: scanHomeContainers, customFolders: customFolders)
+            DispatchQueue.main.async {
+                completion(items)
+            }
+        }
     }
 
     func scan(scanHomeContainers: Bool, customFolders: [String]) -> [AppItem] {
@@ -100,45 +111,50 @@ final class AppScanner {
             return nil
         }
 
-        let bundle = Bundle(url: resolvedURL)
-        let bundleID = bundle?.bundleIdentifier
-        if bundleID == "com.local.pinchpad" {
-            return nil
-        }
-
         if seenResolvedPaths.contains(resolvedPath) {
             return nil
         }
-        seenResolvedPaths.insert(resolvedPath)
 
-        var id = (bundleID?.isEmpty == false ? bundleID! : resolvedPath)
-        if seenIDs.contains(id) {
-            id = resolvedPath
+        return autoreleasepool {
+            let contentsPlist = resolvedURL.appendingPathComponent("Contents/Info.plist")
+            let plistURL = FileManager.default.fileExists(atPath: contentsPlist.path)
+                ? contentsPlist
+                : resolvedURL.appendingPathComponent("Info.plist")
+            let plist = NSDictionary(contentsOf: plistURL)
+            let bundleID = plist?["CFBundleIdentifier"] as? String
+            if bundleID == "com.local.pinchpad" {
+                return nil
+            }
+
+            seenResolvedPaths.insert(resolvedPath)
+
+            var id = (bundleID?.isEmpty == false ? bundleID! : resolvedPath)
+            if seenIDs.contains(id) {
+                id = resolvedPath
+            }
+            seenIDs.insert(id)
+
+            let displayName = resolveDisplayName(plist: plist, url: resolvedURL)
+            let category = plist?["LSApplicationCategoryType"] as? String
+            let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
+            let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+
+            return AppItem(
+                id: id,
+                name: displayName,
+                path: resolvedPath,
+                bundleID: bundleID,
+                category: category,
+                isUtility: isUtility,
+                mtime: mtime
+            )
         }
-        seenIDs.insert(id)
-
-        let displayName = resolveDisplayName(bundle: bundle, url: resolvedURL)
-        let category = bundle?.infoDictionary?["LSApplicationCategoryType"] as? String
-        let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
-        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-
-        return AppItem(
-            id: id,
-            name: displayName,
-            path: resolvedPath,
-            bundleID: bundleID,
-            category: category,
-            isUtility: isUtility,
-            mtime: mtime
-        )
     }
 
-    private func resolveDisplayName(bundle: Bundle?, url: URL) -> String {
+    private func resolveDisplayName(plist: NSDictionary?, url: URL) -> String {
         let candidates: [Any?] = [
-            bundle?.localizedInfoDictionary?["CFBundleDisplayName"],
-            bundle?.infoDictionary?["CFBundleDisplayName"],
-            bundle?.localizedInfoDictionary?["CFBundleName"],
-            bundle?.infoDictionary?["CFBundleName"]
+            plist?["CFBundleDisplayName"],
+            plist?["CFBundleName"]
         ]
         for candidate in candidates {
             if let str = candidate as? String {
@@ -149,7 +165,11 @@ final class AppScanner {
             }
         }
         let fsName = FileManager.default.displayName(atPath: url.path)
-        return stripAppExtension(fsName)
+        let trimmedFS = fsName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedFS.isEmpty {
+            return stripAppExtension(trimmedFS)
+        }
+        return stripAppExtension(url.lastPathComponent)
     }
 
     private func stripAppExtension(_ name: String) -> String {
@@ -166,6 +186,7 @@ final class AppScanner {
         let home = fm.homeDirectoryForCurrentUser
         var dirs: [URL] = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/Applications/Utilities", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
             home.appendingPathComponent("Applications", isDirectory: true)

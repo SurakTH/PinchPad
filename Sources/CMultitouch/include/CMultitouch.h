@@ -21,6 +21,7 @@ typedef void (*LGGestureCallback)(int phase, int direction, float progress, floa
 
 bool lg_mt_start(LGGestureCallback callback, void *context, float sensitivity);
 void lg_mt_set_sensitivity(float sensitivity);
+void lg_mt_set_filter(bool allowPinchIn, bool allowSpreadOut);
 void lg_mt_stop(void);
 bool lg_mt_restart(void);
 bool lg_mt_is_available(void);

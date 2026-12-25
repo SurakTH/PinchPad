@@ -13,6 +13,8 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
 
     private let folder: FolderItem
     private let apps: [AppItem]
+    private let focusTitleOnOpen: Bool
+    private var isClosing = false
 
     private let dimView = NSView()
     private let titleField = NSTextField()
@@ -24,9 +26,10 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
     private var dragGhost: NSImageView?
     private var dragOffset: NSPoint = .zero
 
-    init(frame: NSRect, folder: FolderItem, apps: [AppItem]) {
+    init(frame: NSRect, folder: FolderItem, apps: [AppItem], focusTitle: Bool = false) {
         self.folder = folder
         self.apps = apps
+        self.focusTitleOnOpen = focusTitle
         super.init(frame: frame)
         setup()
     }
@@ -61,11 +64,11 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         titleField.textColor = .white
         titleField.focusRingType = .none
         titleField.delegate = self
-        let titleShadow = NSShadow()
-        titleShadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
-        titleShadow.shadowOffset = NSSize(width: 0, height: -1)
-        titleShadow.shadowBlurRadius = 4
-        titleField.shadow = titleShadow
+        titleField.wantsLayer = true
+        titleField.layer?.shadowColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        titleField.layer?.shadowOffset = CGSize(width: 0, height: -1)
+        titleField.layer?.shadowRadius = 4
+        titleField.layer?.shadowOpacity = 1.0
         titleField.frame = NSRect(
             x: (bounds.width - panelW) * 0.5,
             y: (bounds.height + panelH) * 0.5 + 16,
@@ -137,27 +140,69 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         animateIn()
     }
 
+    private func centeredScaleTransform(_ scale: CGFloat, in view: NSView) -> CATransform3D {
+        let cx = view.bounds.midX
+        let cy = view.bounds.midY
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1.0)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+
     private func animateIn() {
         glassPanel.alphaValue = 0
         titleField.alphaValue = 0
         dimView.alphaValue = 0
         if let layer = glassPanel.layer {
-            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: glassPanel.frame.midX, y: glassPanel.frame.midY)
-            let spring = CASpringAnimation(keyPath: "transform.scale")
-            spring.fromValue = 0.88
-            spring.toValue = 1.0
-            spring.damping = 20
-            spring.stiffness = 320
+            let fromTransform = centeredScaleTransform(0.88, in: glassPanel)
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: fromTransform)
+            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            spring.damping = 22
+            spring.stiffness = 360
+            spring.mass = 0.85
             spring.duration = spring.settlingDuration
+            layer.transform = CATransform3DIdentity
             layer.add(spring, forKey: "modalPop")
         }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             glassPanel.animator().alphaValue = 1
             titleField.animator().alphaValue = 1
             dimView.animator().alphaValue = 1
         }
+        if focusTitleOnOpen {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self.titleField)
+                self.titleField.selectText(nil)
+            }
+        }
+    }
+
+    func animateOut(completion: @escaping () -> Void) {
+        guard !isClosing else { return }
+        isClosing = true
+        if let layer = glassPanel.layer {
+            let current = layer.presentation()?.transform ?? layer.transform
+            let target = centeredScaleTransform(0.92, in: glassPanel)
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: current)
+            anim.toValue = NSValue(caTransform3D: target)
+            anim.duration = 0.12
+            anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            layer.transform = target
+            layer.add(anim, forKey: "modalClose")
+        }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            glassPanel.animator().alphaValue = 0
+            titleField.animator().alphaValue = 0
+            dimView.animator().alphaValue = 0
+        }, completionHandler: completion)
     }
 
     func commitRenameIfNeeded() {

@@ -23,9 +23,9 @@ let package = Package(
             dependencies: ["CMultitouch"],
             path: "Sources/PinchPad",
             linkerSettings: [
+                .linkedFramework("Accelerate"),
                 .linkedFramework("AppKit"),
-                .linkedFramework("QuartzCore"),
-                .linkedFramework("UniformTypeIdentifiers")
+                .linkedFramework("QuartzCore")
             ]
         )
     ]

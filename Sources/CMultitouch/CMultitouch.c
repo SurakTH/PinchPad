@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <time.h>
@@ -64,12 +65,18 @@ static bool g_running = false;
 
 static LGGestureCallback g_callback = NULL;
 static void *g_context = NULL;
-static float g_sensitivity = 0.22f;
+static _Atomic float g_sensitivity = 0.22f;
+static _Atomic bool g_active_flag = false;
+static _Atomic bool g_allow_pinch_in = true;
+static _Atomic bool g_allow_spread_out = false;
 
 static bool g_tracking = false;
 static int g_locked_dir = 0;
 static float g_initial_spread = 0.0f;
 static float g_smoothed_spread = 0.0f;
+static float g_initial_cx = 0.0f;
+static float g_initial_cy = 0.0f;
+static bool g_rejected_swipe = false;
 static float g_last_progress = 0.0f;
 static float g_last_velocity = 0.0f;
 static double g_last_emit_time = 0.0;
@@ -103,8 +110,12 @@ static void reset_tracking_state(void) {
     g_locked_dir = 0;
     g_initial_spread = 0.0f;
     g_smoothed_spread = 0.0f;
+    g_initial_cx = 0.0f;
+    g_initial_cy = 0.0f;
+    g_rejected_swipe = false;
     g_last_progress = 0.0f;
     g_last_velocity = 0.0f;
+    g_last_emit_time = 0.0;
 }
 
 static void emit_gesture(int phase, int direction, float progress, float velocity) {
@@ -119,6 +130,10 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
     (void)device;
     (void)timestamp;
     (void)frame;
+
+    if (!atomic_load_explicit(&g_active_flag, memory_order_acquire)) {
+        return;
+    }
 
     if (!touches || numTouches <= 0) {
         if (g_tracking && g_locked_dir != 0) {
@@ -174,26 +189,43 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         g_locked_dir = 0;
         g_initial_spread = spread;
         g_smoothed_spread = spread;
+        g_initial_cx = cx;
+        g_initial_cy = cy;
+        g_rejected_swipe = false;
         g_last_progress = 0.0f;
         g_last_velocity = 0.0f;
         g_last_emit_time = now;
         return;
     }
 
-    if (g_initial_spread <= 0.001f) {
+    if (g_rejected_swipe || g_initial_spread <= 0.001f) {
         return;
     }
 
     g_smoothed_spread = g_smoothed_spread * 0.45f + spread * 0.55f;
     float delta = (g_smoothed_spread - g_initial_spread) / g_initial_spread;
     if (g_locked_dir == 0) {
+        float centroidDist = hypotf(cx - g_initial_cx, cy - g_initial_cy);
+        float radialChange = fabsf(g_smoothed_spread - g_initial_spread);
+        if (centroidDist > 0.045f && centroidDist > radialChange * 1.6f) {
+            g_rejected_swipe = true;
+            return;
+        }
         if (fabsf(delta) < 0.025f) {
             return;
         }
-        g_locked_dir = (delta < 0.0f) ? LG_GESTURE_DIR_PINCH_IN : LG_GESTURE_DIR_SPREAD_OUT;
+        int dir = (delta < 0.0f) ? LG_GESTURE_DIR_PINCH_IN : LG_GESTURE_DIR_SPREAD_OUT;
+        bool allowed = (dir == LG_GESTURE_DIR_PINCH_IN)
+            ? atomic_load_explicit(&g_allow_pinch_in, memory_order_relaxed)
+            : atomic_load_explicit(&g_allow_spread_out, memory_order_relaxed);
+        if (!allowed) {
+            g_rejected_swipe = true;
+            return;
+        }
+        g_locked_dir = dir;
     }
 
-    float sens = g_sensitivity;
+    float sens = atomic_load_explicit(&g_sensitivity, memory_order_relaxed);
     if (sens < 0.08f) sens = 0.08f;
     if (sens > 0.50f) sens = 0.50f;
     float fullTravel = fmaxf(0.18f, sens * 1.85f);
@@ -218,6 +250,7 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
 }
 
 static void stop_locked(void) {
+    atomic_store_explicit(&g_active_flag, false, memory_order_release);
     for (int i = 0; i < g_device_count; i++) {
         MTDeviceRef dev = g_devices[i];
         if (dev) {
@@ -269,6 +302,7 @@ static bool start_locked(void) {
 
     g_device_count = started;
     g_running = (started > 0);
+    atomic_store_explicit(&g_active_flag, g_running, memory_order_release);
     return g_running;
 }
 
@@ -276,16 +310,19 @@ bool lg_mt_start(LGGestureCallback callback, void *context, float sensitivity) {
     pthread_mutex_lock(&g_lock);
     g_callback = callback;
     g_context = context;
-    g_sensitivity = sensitivity;
+    atomic_store_explicit(&g_sensitivity, sensitivity, memory_order_relaxed);
     bool ok = start_locked();
     pthread_mutex_unlock(&g_lock);
     return ok;
 }
 
 void lg_mt_set_sensitivity(float sensitivity) {
-    pthread_mutex_lock(&g_lock);
-    g_sensitivity = sensitivity;
-    pthread_mutex_unlock(&g_lock);
+    atomic_store_explicit(&g_sensitivity, sensitivity, memory_order_relaxed);
+}
+
+void lg_mt_set_filter(bool allowPinchIn, bool allowSpreadOut) {
+    atomic_store_explicit(&g_allow_pinch_in, allowPinchIn, memory_order_relaxed);
+    atomic_store_explicit(&g_allow_spread_out, allowSpreadOut, memory_order_relaxed);
 }
 
 void lg_mt_stop(void) {
