@@ -22,6 +22,8 @@ final class PaginatedGridView: NSView {
     private let pagesContainer = NSView()
     private var pageViews: [NSView] = []
     private var tileViews: [AppTileView] = []
+    private var populatedPages: Set<Int> = []
+    private var lazyPopulateWorkItem: DispatchWorkItem?
 
     private(set) var currentPage: Int = 0
     private(set) var searchResults: [AppItem]?
@@ -214,6 +216,9 @@ final class PaginatedGridView: NSView {
     }
 
     private func rebuildPages() {
+        lazyPopulateWorkItem?.cancel()
+        lazyPopulateWorkItem = nil
+        populatedPages.removeAll()
         pageViews.forEach { $0.removeFromSuperview() }
         pageViews.removeAll()
         tileViews.removeAll()
@@ -221,54 +226,81 @@ final class PaginatedGridView: NSView {
         let pageCount = totalPages
         currentPage = max(0, min(currentPage, pageCount - 1))
 
-        let cap = max(1, columns * rows)
         let m = gridMetrics()
         lastBuiltIconSize = m.iconSize
 
-        for pIdx in 0..<pageCount {
+        for _ in 0..<pageCount {
             let pageView = NSView(frame: bounds)
             pageView.wantsLayer = true
             pagesContainer.addSubview(pageView)
             pageViews.append(pageView)
+        }
 
-            if let results = searchResults {
-                let start = pIdx * cap
-                let end = min(start + cap, results.count)
-                if start < end {
-                    let slice = results[start..<end]
-                    for (eIdx, app) in slice.enumerated() {
-                        let tile = makeTile(content: .app(app), pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
-                        tile.isSelected = (pIdx == 0 && eIdx == selectedIndex)
-                        pageView.addSubview(tile)
-                        tileViews.append(tile)
-                    }
+        populatePage(currentPage)
+        layoutPageViews(animated: false)
+        onPageChanged?(currentPage, pageCount)
+
+        if pageCount > 1 {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                var added = false
+                for pIdx in 0..<self.pageViews.count where !self.populatedPages.contains(pIdx) {
+                    self.populatePage(pIdx)
+                    added = true
                 }
-            } else {
-                guard pIdx < layoutStore.state.pages.count else { continue }
-                let entries = layoutStore.state.pages[pIdx].entries
-                for (eIdx, entry) in entries.enumerated() {
-                    let content: AppTileView.Content?
-                    switch entry {
-                    case .app(let appID):
-                        if let app = appMap[appID] {
-                            content = .app(app)
-                        } else {
-                            content = nil
-                        }
-                    case .folder(let folder):
-                        let folderApps = folder.appIDs.compactMap { appMap[$0] }
-                        content = .folder(folder, folderApps)
-                    }
-                    guard let content else { continue }
-                    let tile = makeTile(content: content, pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
+                if added {
+                    self.layoutPageViews(animated: false)
+                }
+            }
+            lazyPopulateWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+        }
+    }
+
+    private func populatePage(_ pIdx: Int) {
+        guard pIdx >= 0, pIdx < pageViews.count, !populatedPages.contains(pIdx) else { return }
+        populatedPages.insert(pIdx)
+
+        let pageView = pageViews[pIdx]
+        let cap = max(1, columns * rows)
+        let m = gridMetrics()
+
+        if let results = searchResults {
+            let start = pIdx * cap
+            let end = min(start + cap, results.count)
+            if start < end {
+                let slice = results[start..<end]
+                for (eIdx, app) in slice.enumerated() {
+                    let tile = makeTile(content: .app(app), pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
+                    tile.isSelected = (pIdx == 0 && eIdx == selectedIndex)
+                    tile.frame = frameForSlot(index: eIdx, metrics: m)
                     pageView.addSubview(tile)
                     tileViews.append(tile)
                 }
             }
+        } else {
+            guard pIdx < layoutStore.state.pages.count else { return }
+            let entries = layoutStore.state.pages[pIdx].entries
+            for (eIdx, entry) in entries.enumerated() {
+                let content: AppTileView.Content?
+                switch entry {
+                case .app(let appID):
+                    if let app = appMap[appID] {
+                        content = .app(app)
+                    } else {
+                        content = nil
+                    }
+                case .folder(let folder):
+                    let folderApps = folder.appIDs.compactMap { appMap[$0] }
+                    content = .folder(folder, folderApps)
+                }
+                guard let content else { continue }
+                let tile = makeTile(content: content, pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
+                tile.frame = frameForSlot(index: eIdx, metrics: m)
+                pageView.addSubview(tile)
+                tileViews.append(tile)
+            }
         }
-
-        layoutPageViews(animated: false)
-        onPageChanged?(currentPage, pageCount)
     }
 
     private func makeTile(content: AppTileView.Content, pageIndex: Int, entryIndex: Int, iconSize: CGFloat) -> AppTileView {
@@ -319,6 +351,9 @@ final class PaginatedGridView: NSView {
 
     func goToPage(_ page: Int, animated: Bool = true) {
         let clamped = max(0, min(page, totalPages - 1))
+        populatePage(clamped)
+        populatePage(clamped - 1)
+        populatePage(clamped + 1)
         currentPage = clamped
         if searchResults == nil {
             layoutStore.setLastPageIndex(currentPage)
@@ -425,9 +460,15 @@ final class PaginatedGridView: NSView {
             isSwiping = true
             swipeOffsetX = 0
             lastSwipeDeltaX = 0
+            populatePage(currentPage - 1)
+            populatePage(currentPage + 1)
 
         case .changed:
-            if !isSwiping { isSwiping = true }
+            if !isSwiping {
+                isSwiping = true
+                populatePage(currentPage - 1)
+                populatePage(currentPage + 1)
+            }
             lastSwipeDeltaX = deltaX
             var proposed = swipeOffsetX + deltaX
             if (currentPage == 0 && proposed > 0) || (currentPage == totalPages - 1 && proposed < 0) {

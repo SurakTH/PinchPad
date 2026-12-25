@@ -73,6 +73,8 @@ final class AppTileView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let dropHighlightRing = NSView()
 
+    private var squircleView: NSVisualEffectView?
+
     private var mouseDownEvent: NSEvent?
     private var isDragging = false
     private var trackingArea: NSTrackingArea?
@@ -117,11 +119,10 @@ final class AppTileView: NSView {
         selectionPill.layer?.borderWidth = 0.5
         selectionPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
         selectionPill.isHidden = true
-        selectionPill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(selectionPill)
 
         iconContainer.wantsLayer = true
-        iconContainer.translatesAutoresizingMaskIntoConstraints = false
+        iconContainer.autoresizesSubviews = true
         addSubview(iconContainer)
 
         let ringSize = iconSize + 14
@@ -131,7 +132,6 @@ final class AppTileView: NSView {
         dropHighlightRing.layer?.borderColor = NSColor.white.withAlphaComponent(0.88).cgColor
         dropHighlightRing.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
         dropHighlightRing.isHidden = true
-        dropHighlightRing.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dropHighlightRing)
 
         titleLabel.alignment = .center
@@ -139,7 +139,6 @@ final class AppTileView: NSView {
         titleLabel.textColor = NSColor.white.withAlphaComponent(0.96)
         titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.65)
         shadow.shadowOffset = NSSize(width: 0, height: -1)
@@ -147,28 +146,41 @@ final class AppTileView: NSView {
         titleLabel.shadow = shadow
         addSubview(titleLabel)
 
-        NSLayoutConstraint.activate([
-            selectionPill.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            selectionPill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            selectionPill.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            selectionPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-
-            iconContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconContainer.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            iconContainer.widthAnchor.constraint(equalToConstant: iconSize),
-            iconContainer.heightAnchor.constraint(equalToConstant: iconSize),
-
-            dropHighlightRing.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
-            dropHighlightRing.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
-            dropHighlightRing.widthAnchor.constraint(equalToConstant: ringSize),
-            dropHighlightRing.heightAnchor.constraint(equalToConstant: ringSize),
-
-            titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 5),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
-        ])
-
         configureContent()
+        layoutTileSubviews()
+    }
+
+    override func layout() {
+        super.layout()
+        layoutTileSubviews()
+    }
+
+    private func layoutTileSubviews() {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+
+        selectionPill.frame = NSRect(x: 4, y: 2, width: max(0, w - 8), height: max(0, h - 4))
+
+        let iconX = floor((w - iconSize) * 0.5)
+        let iconY = h - 2 - iconSize
+        iconContainer.frame = NSRect(x: iconX, y: iconY, width: iconSize, height: iconSize)
+
+        let ringSize = iconSize + 14
+        dropHighlightRing.frame = NSRect(
+            x: floor((w - ringSize) * 0.5),
+            y: iconY - 7,
+            width: ringSize,
+            height: ringSize
+        )
+
+        let labelHeight: CGFloat = 17
+        titleLabel.frame = NSRect(
+            x: 4,
+            y: iconY - 5 - labelHeight,
+            width: max(0, w - 8),
+            height: labelHeight
+        )
     }
 
     private func configureContent() {
@@ -176,22 +188,21 @@ final class AppTileView: NSView {
         case .app(let app):
             titleLabel.stringValue = app.name
             iconImageView.imageScaling = .scaleProportionallyUpOrDown
-            iconImageView.translatesAutoresizingMaskIntoConstraints = false
+            iconImageView.autoresizingMask = [.width, .height]
+            iconImageView.frame = iconContainer.bounds
             iconContainer.addSubview(iconImageView)
-            NSLayoutConstraint.activate([
-                iconImageView.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
-                iconImageView.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
-                iconImageView.topAnchor.constraint(equalTo: iconContainer.topAnchor),
-                iconImageView.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor)
-            ])
-            IconCache.shared.icon(for: app) { [weak self] img in
-                self?.iconImageView.image = img
+            if let cached = IconCache.shared.cachedIcon(for: app) {
+                iconImageView.image = cached
+            } else {
+                IconCache.shared.icon(for: app) { [weak self] img in
+                    self?.iconImageView.image = img
+                }
             }
 
         case .folder(let folder, let apps):
             titleLabel.stringValue = folder.name
             let corner = floor(iconSize * 0.225)
-            let squircle = NSVisualEffectView()
+            let squircle = NSVisualEffectView(frame: iconContainer.bounds)
             squircle.appearance = NSAppearance(named: .darkAqua)
             squircle.material = .hudWindow
             squircle.blendingMode = .withinWindow
@@ -202,24 +213,15 @@ final class AppTileView: NSView {
             squircle.layer?.borderWidth = 0.5
             squircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
             squircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            squircle.translatesAutoresizingMaskIntoConstraints = false
+            squircle.autoresizingMask = [.width, .height]
+            squircle.autoresizesSubviews = true
 
             let miniGrid = FolderMiniGridView(apps: apps)
-            miniGrid.translatesAutoresizingMaskIntoConstraints = false
+            miniGrid.frame = squircle.bounds
+            miniGrid.autoresizingMask = [.width, .height]
             squircle.addSubview(miniGrid)
             iconContainer.addSubview(squircle)
-
-            NSLayoutConstraint.activate([
-                squircle.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
-                squircle.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
-                squircle.topAnchor.constraint(equalTo: iconContainer.topAnchor),
-                squircle.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor),
-
-                miniGrid.leadingAnchor.constraint(equalTo: squircle.leadingAnchor),
-                miniGrid.trailingAnchor.constraint(equalTo: squircle.trailingAnchor),
-                miniGrid.topAnchor.constraint(equalTo: squircle.topAnchor),
-                miniGrid.bottomAnchor.constraint(equalTo: squircle.bottomAnchor)
-            ])
+            squircleView = squircle
         }
     }
 

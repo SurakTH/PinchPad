@@ -23,6 +23,7 @@ final class OverlayWindowController: NSWindowController {
     private var folderModal: FolderModalView?
 
     private var keyMonitor: Any?
+    private var spaceObserver: NSObjectProtocol?
     private var isClosing = false
     private var previousApp: NSRunningApplication?
     private var savedPresentationOptions: NSApplication.PresentationOptions = []
@@ -50,13 +51,20 @@ final class OverlayWindowController: NSWindowController {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.isMovable = false
         panel.hidesOnDeactivate = false
 
         super.init(window: panel)
         setupUI(screen: targetScreen)
         installKeyMonitor()
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.dismiss(launchedApp: false, targetZoomOut: 1.0, duration: 0.08)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -66,6 +74,9 @@ final class OverlayWindowController: NSWindowController {
     deinit {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
+        }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
         }
     }
 
@@ -203,6 +214,16 @@ final class OverlayWindowController: NSWindowController {
 
     // MARK: - Apple macOS 15 Decoupled Interactive Pinch & Spread
 
+    private func prepareGridZoom(rasterize: Bool) {
+        guard let layer = gridView.layer else { return }
+        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
+        layer.shouldRasterize = rasterize
+        if rasterize {
+            layer.rasterizationScale = window?.backingScaleFactor ?? 2.0
+        }
+    }
+
     func beginInteractiveOpen() {
         guard let panel = window else { return }
         let front = NSWorkspace.shared.frontmostApplication
@@ -211,10 +232,10 @@ final class OverlayWindowController: NSWindowController {
         }
 
         savedPresentationOptions = NSApp.presentationOptions
-        NSApp.presentationOptions = [.autoHideMenuBar]
-
+        panel.contentView?.layoutSubtreeIfNeeded()
+        prepareGridZoom(rasterize: true)
         applyInteractiveProgress(0.0)
-        panel.orderFront(nil)
+        panel.orderFrontRegardless()
     }
 
     func applyInteractiveProgress(_ rawProgress: CGFloat) {
@@ -227,7 +248,6 @@ final class OverlayWindowController: NSWindowController {
         let t = max(0, min(1, (v - 0.04) / 0.86))
         let uiAlpha = t * t * (3.0 - 2.0 * t)
         let gridScale = (1.0 + 0.26 * pow(1.0 - v, 1.35)) - (overshoot * 0.22)
-        let searchScale = (1.0 + 0.08 * (1.0 - v)) - (overshoot * 0.06)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -238,14 +258,7 @@ final class OverlayWindowController: NSWindowController {
         pageDots.alphaValue = uiAlpha
 
         if let layer = gridView.layer {
-            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
             layer.transform = CATransform3DMakeScale(gridScale, gridScale, 1.0)
-        }
-        if let sLayer = searchBar.layer {
-            sLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            sLayer.position = CGPoint(x: searchBar.frame.midX, y: searchBar.frame.midY)
-            sLayer.transform = CATransform3DMakeScale(searchScale, searchScale, 1.0)
         }
         CATransaction.commit()
     }
@@ -254,17 +267,17 @@ final class OverlayWindowController: NSWindowController {
         guard !isClosing, let panel = window else { return }
         if commitOpen {
             currentVisibility = 1.0
-            panel.makeKeyAndOrderFront(nil)
+            NSApp.presentationOptions = [.autoHideMenuBar]
+            panel.orderFrontRegardless()
+            panel.makeKey()
             panel.makeFirstResponder(nil)
-            NSApp.activate(ignoringOtherApps: true)
 
             let initVel = max(-10, min(10, abs(velocity) * 2.5))
 
             if let layer = gridView.layer {
                 let currentScale = (layer.presentation()?.value(forKeyPath: "transform.scale") as? CGFloat)
                     ?? (1.0 + 0.26 * pow(1.0 - currentVisibility, 1.35))
-                layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-                layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
+                prepareGridZoom(rasterize: true)
                 let spring = CASpringAnimation(keyPath: "transform.scale")
                 spring.fromValue = currentScale
                 spring.toValue = 1.0
@@ -277,27 +290,16 @@ final class OverlayWindowController: NSWindowController {
                 layer.add(spring, forKey: "commitScale")
             }
 
-            if let sLayer = searchBar.layer {
-                sLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-                sLayer.position = CGPoint(x: searchBar.frame.midX, y: searchBar.frame.midY)
-                let sSpring = CASpringAnimation(keyPath: "transform.scale")
-                sSpring.fromValue = (sLayer.presentation()?.value(forKeyPath: "transform.scale") as? CGFloat) ?? 1.04
-                sSpring.toValue = 1.0
-                sSpring.damping = 24
-                sSpring.stiffness = 360
-                sSpring.duration = sSpring.settlingDuration
-                sLayer.transform = CATransform3DIdentity
-                sLayer.add(sSpring, forKey: "commitSearchScale")
-            }
-
-            NSAnimationContext.runAnimationGroup { ctx in
+            NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.18
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 backdropView.animator().alphaValue = 1.0
                 gridView.animator().alphaValue = 1.0
                 searchBar.animator().alphaValue = 1.0
                 pageDots.animator().alphaValue = 1.0
-            }
+            }, completionHandler: { [weak self] in
+                self?.gridView.layer?.shouldRasterize = false
+            })
         } else {
             let duration = max(0.10, min(0.18, 0.16 * max(0.3, currentVisibility)))
             dismiss(launchedApp: false, targetZoomOut: 1.24, duration: duration)
@@ -319,13 +321,13 @@ final class OverlayWindowController: NSWindowController {
         gridView.alphaValue = 0
         searchBar.alphaValue = 0
         pageDots.alphaValue = 0
-        panel.makeKeyAndOrderFront(nil)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        prepareGridZoom(rasterize: true)
+        panel.orderFrontRegardless()
+        panel.makeKey()
         panel.makeFirstResponder(nil)
-        NSApp.activate(ignoringOtherApps: true)
 
         if let layer = gridView.layer {
-            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
             let spring = CASpringAnimation(keyPath: "transform.scale")
             spring.fromValue = 1.18
             spring.toValue = 1.0
@@ -337,14 +339,16 @@ final class OverlayWindowController: NSWindowController {
             layer.add(spring, forKey: "openScale")
         }
 
-        NSAnimationContext.runAnimationGroup { ctx in
+        NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.18
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             backdropView.animator().alphaValue = 1.0
             gridView.animator().alphaValue = 1.0
             searchBar.animator().alphaValue = 1.0
             pageDots.animator().alphaValue = 1.0
-        }
+        }, completionHandler: { [weak self] in
+            self?.gridView.layer?.shouldRasterize = false
+        })
     }
 
     func dismiss(launchedApp: Bool, targetZoomOut: CGFloat = 1.18, duration: TimeInterval = 0.15) {
@@ -358,10 +362,13 @@ final class OverlayWindowController: NSWindowController {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+            self.spaceObserver = nil
+        }
 
+        prepareGridZoom(rasterize: true)
         if let layer = gridView.layer {
-            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
             let anim = CABasicAnimation(keyPath: "transform.scale")
             anim.fromValue = layer.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
             anim.toValue = targetZoomOut
@@ -380,6 +387,7 @@ final class OverlayWindowController: NSWindowController {
             pageDots.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self else { return }
+            self.gridView.layer?.shouldRasterize = false
             NSApp.presentationOptions = self.savedPresentationOptions
             self.backdropView.clearWallpaper()
             panel.orderOut(nil)

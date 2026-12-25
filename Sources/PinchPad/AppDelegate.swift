@@ -24,8 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var loginMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        CustomIconManager.applySavedIconIfNeeded()
+        NSApp.setActivationPolicy(.accessory)
 
         refreshCatalog()
         scanner.startWatching(
@@ -38,10 +37,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupMenuBar()
         setupGestures()
         LaunchAgentManager.setEnabled(settings.launchAtLogin)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self else { return }
+            IconCache.shared.prewarmMemory(for: self.currentPageApps())
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        toggleOverlay()
+        DispatchQueue.main.async { [weak self] in
+            self?.toggleOverlay()
+        }
         return false
     }
 
@@ -184,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.overlayController = nil
             self.interactiveState = .none
-            IconCache.shared.purgeMemoryCache()
+            IconCache.shared.trimMemoryCache(keeping: self.currentPageApps())
         }
         controller.onHideApp = { [weak self] _ in
             self?.refreshCatalog()
@@ -193,6 +199,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshCatalog()
         }
         return controller
+    }
+
+    private func currentPageApps() -> [AppItem] {
+        let pages = layoutStore.state.pages
+        guard !pages.isEmpty else { return [] }
+        let pageIdx = max(0, min(layoutStore.state.lastPageIndex, pages.count - 1))
+        let appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+        var result: [AppItem] = []
+        for entry in pages[pageIdx].entries {
+            switch entry {
+            case .app(let appID):
+                if let app = appMap[appID] {
+                    result.append(app)
+                }
+            case .folder(let folder):
+                for appID in folder.appIDs.prefix(9) {
+                    if let app = appMap[appID] {
+                        result.append(app)
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private func refreshCatalog() {
@@ -223,7 +252,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func menuOpenTapped() {
-        toggleOverlay()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.toggleOverlay()
+        }
     }
 
     @objc private func menuOpenPrivacy() {
@@ -244,88 +275,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func menuSettingsTapped() {
-        if let existing = settingsController {
-            existing.showWindow(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-
-        let appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
-        let hidden = layoutStore.state.hiddenAppIDs.compactMap { appMap[$0] }
-        let ctrl = SettingsWindowController(settings: settings, hiddenApps: hidden)
-
-        ctrl.onSettingsChanged = { [weak self] updated in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
-            let gridChanged = (updated.columns != self.settings.columns || updated.rows != self.settings.rows)
-            let iconScaleChanged = (abs(updated.iconScale - self.settings.iconScale) > 0.001)
-            let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
-            let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
-            let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
-
-            self.settings = updated
-            self.settings.save()
-
-            if gridChanged {
-                self.layoutStore.reflow(pageCapacity: updated.pageCapacity)
+            if let existing = self.settingsController {
+                existing.window?.orderFrontRegardless()
+                existing.showWindow(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                return
             }
-            if sourcesChanged {
-                self.scanner.startWatching(
-                    scanHomeContainers: updated.scanHomeContainers,
-                    customFolders: updated.customFolders
-                ) { [weak self] in
-                    self?.refreshCatalog()
+
+            let appMap = Dictionary(uniqueKeysWithValues: self.apps.map { ($0.id, $0) })
+            let hidden = self.layoutStore.state.hiddenAppIDs.compactMap { appMap[$0] }
+            let ctrl = SettingsWindowController(settings: self.settings, hiddenApps: hidden)
+
+            ctrl.onSettingsChanged = { [weak self] updated in
+                guard let self else { return }
+                let gridChanged = (updated.columns != self.settings.columns || updated.rows != self.settings.rows)
+                let iconScaleChanged = (abs(updated.iconScale - self.settings.iconScale) > 0.001)
+                let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
+                let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
+                let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
+
+                self.settings = updated
+                self.settings.save()
+
+                if gridChanged {
+                    self.layoutStore.reflow(pageCapacity: updated.pageCapacity)
                 }
+                if sourcesChanged {
+                    self.scanner.startWatching(
+                        scanHomeContainers: updated.scanHomeContainers,
+                        customFolders: updated.customFolders
+                    ) { [weak self] in
+                        self?.refreshCatalog()
+                    }
+                    self.refreshCatalog()
+                } else if gridChanged || iconScaleChanged {
+                    self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+                }
+
+                if pinchChanged {
+                    if updated.enableTrackpadPinch {
+                        self.gestureManager.start(sensitivity: updated.pinchSensitivity)
+                    } else {
+                        self.gestureManager.stop()
+                    }
+                } else {
+                    self.gestureManager.updateSensitivity(updated.pinchSensitivity)
+                }
+
+                if loginChanged {
+                    LaunchAgentManager.setEnabled(updated.launchAtLogin)
+                }
+            }
+
+            ctrl.onUnhideApp = { [weak self] appID in
+                guard let self else { return }
+                self.layoutStore.unhideApp(appID: appID, pageCapacity: self.settings.pageCapacity)
                 self.refreshCatalog()
-            } else if gridChanged || iconScaleChanged {
+            }
+
+            ctrl.onSortLayout = { [weak self] option in
+                guard let self else { return }
+                self.layoutStore.sortLayout(by: option, apps: self.apps, pageCapacity: self.settings.pageCapacity)
                 self.overlayController?.updateCatalog(self.apps, settings: self.settings)
             }
 
-            if pinchChanged {
-                if updated.enableTrackpadPinch {
-                    self.gestureManager.start(sensitivity: updated.pinchSensitivity)
-                } else {
-                    self.gestureManager.stop()
-                }
-            } else {
-                self.gestureManager.updateSensitivity(updated.pinchSensitivity)
+            ctrl.onAutoOrganize = { [weak self] in
+                guard let self else { return }
+                self.layoutStore.autoOrganizeByCategory(apps: self.apps, pageCapacity: self.settings.pageCapacity)
+                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
             }
 
-            if loginChanged {
-                LaunchAgentManager.setEnabled(updated.launchAtLogin)
+            ctrl.onResetLayout = { [weak self] in
+                guard let self else { return }
+                self.layoutStore.resetLayout(with: self.apps, pageCapacity: self.settings.pageCapacity)
+                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
             }
-        }
 
-        ctrl.onUnhideApp = { [weak self] appID in
-            guard let self else { return }
-            self.layoutStore.unhideApp(appID: appID, pageCapacity: self.settings.pageCapacity)
-            self.refreshCatalog()
-        }
+            ctrl.onClosed = { [weak self] in
+                self?.settingsController = nil
+            }
 
-        ctrl.onSortLayout = { [weak self] option in
-            guard let self else { return }
-            self.layoutStore.sortLayout(by: option, apps: self.apps, pageCapacity: self.settings.pageCapacity)
-            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+            self.settingsController = ctrl
+            ctrl.window?.orderFrontRegardless()
+            ctrl.showWindow(nil)
+            NSApp.activate(ignoringOtherApps: true)
         }
-
-        ctrl.onAutoOrganize = { [weak self] in
-            guard let self else { return }
-            self.layoutStore.autoOrganizeByCategory(apps: self.apps, pageCapacity: self.settings.pageCapacity)
-            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
-        }
-
-        ctrl.onResetLayout = { [weak self] in
-            guard let self else { return }
-            self.layoutStore.resetLayout(with: self.apps, pageCapacity: self.settings.pageCapacity)
-            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
-        }
-
-        ctrl.onClosed = { [weak self] in
-            self?.settingsController = nil
-        }
-
-        settingsController = ctrl
-        ctrl.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func menuQuitTapped() {

@@ -6,6 +6,8 @@ final class IconCache {
     static let shared = IconCache()
 
     private let memoryCache = NSCache<NSString, NSImage>()
+    private var warmCache: [String: NSImage] = [:]
+    private let warmLock = NSLock()
     private let diskQueue = DispatchQueue(label: "com.local.pinchpad.iconcache", qos: .utility)
     private let cacheDir: URL
 
@@ -19,15 +21,77 @@ final class IconCache {
     }
 
     func purgeMemoryCache() {
+        warmLock.lock()
+        warmCache.removeAll()
+        warmLock.unlock()
         memoryCache.removeAllObjects()
     }
 
+    func cachedIcon(for app: AppItem) -> NSImage? {
+        let key = cacheKey(for: app)
+        warmLock.lock()
+        let warm = warmCache[key]
+        warmLock.unlock()
+        if let warm {
+            return warm
+        }
+        return memoryCache.object(forKey: key as NSString)
+    }
+
+    func prewarmMemory(for apps: [AppItem]) {
+        guard !apps.isEmpty else { return }
+        diskQueue.async { [weak self] in
+            guard let self else { return }
+            var loaded: [String: NSImage] = [:]
+            loaded.reserveCapacity(apps.count)
+            for app in apps {
+                let key = self.cacheKey(for: app)
+                if let cached = self.cachedIcon(for: app) {
+                    loaded[key] = cached
+                    continue
+                }
+                let fileURL = self.cacheDir.appendingPathComponent("\(key).png")
+                let image: NSImage = autoreleasepool {
+                    if let diskImage = NSImage(contentsOf: fileURL) {
+                        diskImage.size = NSSize(width: 128, height: 128)
+                        return diskImage
+                    }
+                    let rendered = self.renderAndStoreThumbnail(appPath: app.path, destination: fileURL)
+                    rendered.size = NSSize(width: 128, height: 128)
+                    return rendered
+                }
+                self.memoryCache.setObject(image, forKey: key as NSString)
+                loaded[key] = image
+            }
+            self.warmLock.lock()
+            for (k, v) in loaded {
+                self.warmCache[k] = v
+            }
+            self.warmLock.unlock()
+        }
+    }
+
+    func trimMemoryCache(keeping apps: [AppItem]) {
+        let keepKeys = Set(apps.map { cacheKey(for: $0) })
+        warmLock.lock()
+        warmCache = warmCache.filter { keepKeys.contains($0.key) }
+        warmLock.unlock()
+        memoryCache.removeAllObjects()
+        warmLock.lock()
+        let snapshot = warmCache
+        warmLock.unlock()
+        for (k, v) in snapshot {
+            memoryCache.setObject(v, forKey: k as NSString)
+        }
+    }
+
     func icon(for app: AppItem, completion: @escaping (NSImage) -> Void) {
-        let key = cacheKey(for: app) as NSString
-        if let cached = memoryCache.object(forKey: key) {
+        let keyStr = cacheKey(for: app)
+        if let cached = cachedIcon(for: app) {
             completion(cached)
             return
         }
+        let key = keyStr as NSString
 
         let fileURL = cacheDir.appendingPathComponent("\(key).png")
         diskQueue.async { [weak self] in
@@ -49,10 +113,10 @@ final class IconCache {
     }
 
     func cachedMiniIcon(for app: AppItem) -> NSImage? {
-        let key = cacheKey(for: app) as NSString
-        if let cached = memoryCache.object(forKey: key) {
+        if let cached = cachedIcon(for: app) {
             return cached
         }
+        let key = cacheKey(for: app) as NSString
         let fileURL = cacheDir.appendingPathComponent("\(key).png")
         if let diskImage = NSImage(contentsOf: fileURL) {
             diskImage.size = NSSize(width: 128, height: 128)
