@@ -77,6 +77,10 @@ final class AppTileView: NSView {
     private var isDragging = false
     private var trackingArea: NSTrackingArea?
 
+    var iconCenterPoint: NSPoint {
+        NSPoint(x: iconContainer.frame.midX, y: iconContainer.frame.midY)
+    }
+
     var isSelected: Bool = false {
         didSet {
             selectionPill.isHidden = !isSelected
@@ -86,6 +90,7 @@ final class AppTileView: NSView {
     var isDropTargetHighlighted: Bool = false {
         didSet {
             dropHighlightRing.isHidden = !isDropTargetHighlighted
+            animateScale(isDropTargetHighlighted ? 1.07 : 1.0)
         }
     }
 
@@ -316,7 +321,7 @@ final class AppTileView: NSView {
 
             menu.addItem(.separator())
 
-            let hideItem = NSMenuItem(title: "Hide from LaunchGrid", action: #selector(ctxHide), keyEquivalent: "")
+            let hideItem = NSMenuItem(title: "Hide from PinchPad", action: #selector(ctxHide), keyEquivalent: "")
             hideItem.target = self
             hideItem.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: nil)
             menu.addItem(hideItem)

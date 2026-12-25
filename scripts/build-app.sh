@@ -11,17 +11,17 @@ if [[ ! -f "Resources/AppIcon.icns" || "${1:-}" == "--regen-icon" ]]; then
     swift scripts/generate-icon.swift Resources
 fi
 
-echo "Building LaunchGrid (release)..."
+echo "Building PinchPad (release)..."
 swift build --disable-sandbox -c release
 
-BIN_PATH="$(swift build --disable-sandbox -c release --show-bin-path)/LaunchGrid"
-APP_DIR="dist/LaunchGrid.app"
+BIN_PATH="$(swift build --disable-sandbox -c release --show-bin-path)/PinchPad"
+APP_DIR="dist/PinchPad.app"
 
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/LaunchGrid"
-chmod +x "$APP_DIR/Contents/MacOS/LaunchGrid"
+cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/PinchPad"
+chmod +x "$APP_DIR/Contents/MacOS/PinchPad"
 cp "Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
@@ -32,15 +32,15 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>LaunchGrid</string>
+    <string>PinchPad</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.launchgrid</string>
+    <string>com.local.pinchpad</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>LaunchGrid</string>
+    <string>PinchPad</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -57,7 +57,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
 </plist>
 PLIST
 
-echo "Signing LaunchGrid.app..."
+echo "Signing PinchPad.app..."
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
 

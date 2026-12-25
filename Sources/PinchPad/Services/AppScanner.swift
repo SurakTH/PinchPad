@@ -6,7 +6,7 @@ final class AppScanner {
     private var watchers: [DispatchSourceFileSystemObject] = []
     private var fileDescriptors: [Int32] = []
     private var debounceWorkItem: DispatchWorkItem?
-    private let watchQueue = DispatchQueue(label: "com.local.launchgrid.appscanner.watch", qos: .utility)
+    private let watchQueue = DispatchQueue(label: "com.local.pinchpad.appscanner.watch", qos: .utility)
 
     deinit {
         stopWatching()
@@ -96,13 +96,13 @@ final class AppScanner {
         guard FileManager.default.fileExists(atPath: resolvedPath) else { return nil }
 
         let filename = resolvedURL.lastPathComponent
-        if filename == "LaunchGrid.app" {
+        if filename == "PinchPad.app" {
             return nil
         }
 
         let bundle = Bundle(url: resolvedURL)
         let bundleID = bundle?.bundleIdentifier
-        if bundleID == "com.local.launchgrid" {
+        if bundleID == "com.local.pinchpad" {
             return nil
         }
 

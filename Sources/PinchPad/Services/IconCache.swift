@@ -6,14 +6,14 @@ final class IconCache {
     static let shared = IconCache()
 
     private let memoryCache = NSCache<NSString, NSImage>()
-    private let diskQueue = DispatchQueue(label: "com.local.launchgrid.iconcache", qos: .utility)
+    private let diskQueue = DispatchQueue(label: "com.local.pinchpad.iconcache", qos: .utility)
     private let cacheDir: URL
 
     private init() {
         let fm = FileManager.default
         let base = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
-        cacheDir = base.appendingPathComponent("com.local.launchgrid/icons", isDirectory: true)
+        cacheDir = base.appendingPathComponent("com.local.pinchpad/icons", isDirectory: true)
         try? fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         memoryCache.countLimit = 200
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum LaunchAgentManager {
-    static let label = "com.local.launchgrid"
+    static let label = "com.local.pinchpad"
 
     static var plistURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -21,7 +21,7 @@ enum LaunchAgentManager {
     }
 
     static func installIfNeeded() {
-        let executablePath = Bundle.main.executablePath ?? "/Applications/LaunchGrid.app/Contents/MacOS/LaunchGrid"
+        let executablePath = Bundle.main.executablePath ?? "/Applications/PinchPad.app/Contents/MacOS/PinchPad"
 
         // Only write if missing or executable path changed; never bootout our own running launchd job
         if let existingData = try? Data(contentsOf: plistURL),

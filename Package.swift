@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "LaunchGrid",
+    name: "PinchPad",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "LaunchGrid", targets: ["LaunchGrid"])
+        .executable(name: "PinchPad", targets: ["PinchPad"])
     ],
     targets: [
         .target(
@@ -19,9 +19,9 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "LaunchGrid",
+            name: "PinchPad",
             dependencies: ["CMultitouch"],
-            path: "Sources/LaunchGrid",
+            path: "Sources/PinchPad",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("QuartzCore"),

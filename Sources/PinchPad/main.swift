@@ -12,7 +12,7 @@ if CommandLine.arguments.contains("--dump-catalog") {
     let homePrefix = FileManager.default.homeDirectoryForCurrentUser.path
     let homeApps = apps.filter { $0.path.hasPrefix(homePrefix) }
 
-    print("LaunchGrid Catalog Dump")
+    print("PinchPad Catalog Dump")
     print("Total apps: \(apps.count)")
     print("Utilities (grouped into Other): \(utilitiesCount)")
     print("Home apps (\(homeApps.count)): \(homeApps.map(\.name).joined(separator: ", "))")

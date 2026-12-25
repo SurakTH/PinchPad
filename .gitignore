@@ -2,6 +2,7 @@
 .swiftpm/
 dist/
 Resources/AppIcon.icns
+Resources/master_1024.png
 *.dmg
 *.app
 *.iconset/

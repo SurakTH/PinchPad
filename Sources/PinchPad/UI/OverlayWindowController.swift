@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-final class LaunchGridPanel: NSPanel {
+final class PinchPadPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
@@ -39,7 +39,7 @@ final class OverlayWindowController: NSWindowController {
 
         let frame = targetScreen.frame
 
-        let panel = LaunchGridPanel(
+        let panel = PinchPadPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,

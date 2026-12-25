@@ -50,7 +50,7 @@ struct AppSettings: Codable {
     static var supportDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("LaunchGrid", isDirectory: true)
+        return base.appendingPathComponent("PinchPad", isDirectory: true)
     }
 
     static var fileURL: URL {

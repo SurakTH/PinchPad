@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Base macOS 27 Liquid Glass Blue-Indigo-Cyan Gradient -->
+    <linearGradient id="bgGrad" x1="140" y1="96" x2="884" y2="928" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="48%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#312E81" />
+    </linearGradient>
+
+    <!-- Soft Ambient Glow -->
+    <radialGradient id="centerGlow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="#3B82F6" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Specular Rim Gradient -->
+    <linearGradient id="rimGrad" x1="120" y1="100" x2="900" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72" />
+      <stop offset="45%" stop-color="#BAE6FD" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0.12" />
+    </linearGradient>
+
+    <!-- Frosted Liquid Glass Tile Fill -->
+    <linearGradient id="tileGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="55%" stop-color="#E0F2FE" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="tileEdge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#7DD3FC" stop-opacity="0.30" />
+    </linearGradient>
+
+    <!-- Drop Shadows -->
+    <filter id="squircleShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#0B1120" flood-opacity="0.38" />
+    </filter>
+    <filter id="tileShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.28" />
+    </filter>
+  </defs>
+
+  <!-- Main macOS Squircle -->
+  <g filter="url(#squircleShadow)">
+    <rect x="96" y="96" width="832" height="832" rx="188" fill="url(#bgGrad)" />
+    <rect x="96" y="96" width="832" height="832" rx="188" fill="url(#centerGlow)" />
+    <rect x="100" y="100" width="824" height="824" rx="184" fill="none" stroke="url(#rimGrad)" stroke-width="8" />
+  </g>
+
+  <!-- Subtle Inward Pinch Focus Ring -->
+  <circle cx="512" cy="512" r="244" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="4" stroke-dasharray="14 14" />
+
+  <!-- Converging 2x2 Liquid Glass App Tiles -->
+  <g filter="url(#tileShadow)">
+    <!-- Top-Left Tile -->
+    <rect x="258" y="258" width="214" height="214" rx="54" fill="url(#tileGrad)" stroke="url(#tileEdge)" stroke-width="5" />
+    <!-- Top-Right Tile -->
+    <rect x="552" y="258" width="214" height="214" rx="54" fill="url(#tileGrad)" stroke="url(#tileEdge)" stroke-width="5" />
+    <!-- Bottom-Left Tile -->
+    <rect x="258" y="552" width="214" height="214" rx="54" fill="url(#tileGrad)" stroke="url(#tileEdge)" stroke-width="5" />
+    <!-- Bottom-Right Tile -->
+    <rect x="552" y="552" width="214" height="214" rx="54" fill="url(#tileGrad)" stroke="url(#tileEdge)" stroke-width="5" />
+  </g>
+
+  <!-- Subtle Inward Pinch Chevrons on Outer Corners -->
+  <g stroke="#FFFFFF" stroke-opacity="0.58" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 206 246 L 206 206 L 246 206" />
+    <path d="M 778 206 L 818 206 L 818 246" />
+    <path d="M 206 778 L 206 818 L 246 818" />
+    <path d="M 818 778 L 818 818 L 778 818" />
+  </g>
+
+  <!-- Central Glowing Pinch Focus -->
+  <circle cx="512" cy="512" r="24" fill="#FFFFFF" fill-opacity="0.92" />
+  <circle cx="512" cy="512" r="44" fill="#FFFFFF" fill-opacity="0.22" />
+</svg>

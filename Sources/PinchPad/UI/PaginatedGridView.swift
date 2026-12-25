@@ -538,12 +538,14 @@ final class PaginatedGridView: NSView {
             }
         }
 
-        // Check intentional folder dwell (must hold near center < 28pt for 0.32s)
+        // Check Center Folder Zone first: freeze live reordering so target tile never runs away!
+        let m = gridMetrics()
+        let folderZoneRadius = max(38, m.iconSize * 0.42)
         var hoveredCenterTile: AppTileView?
         if let source = draggedTile, case .app = source.content {
             for candidate in tiles(onPage: currentPage) where candidate !== source {
-                let centerInSelf = convert(NSPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), from: candidate)
-                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 28 {
+                let centerInSelf = convert(candidate.iconCenterPoint, from: candidate)
+                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < folderZoneRadius {
                     hoveredCenterTile = candidate
                     break
                 }
@@ -556,15 +558,13 @@ final class PaginatedGridView: NSView {
                 pendingFolderTarget?.isDropTargetHighlighted = false
                 pendingFolderTarget = nil
                 dwellCandidate = hovered
-                folderDwellTimer = Timer.scheduledTimer(withTimeInterval: 0.32, repeats: false) { [weak self] _ in
+                folderDwellTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
                     guard let self, self.dwellCandidate === hovered else { return }
                     self.pendingFolderTarget = hovered
                     hovered.isDropTargetHighlighted = true
                 }
             }
-            if pendingFolderTarget != nil {
-                return
-            }
+            return
         } else {
             folderDwellTimer?.invalidate()
             folderDwellTimer = nil
@@ -573,8 +573,7 @@ final class PaginatedGridView: NSView {
             pendingFolderTarget = nil
         }
 
-        // Live reordering preview: slide neighboring tiles aside cleanly
-        let m = gridMetrics()
+        // Live reordering preview: only when cursor is in the Reorder Zone between tiles
         let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
         let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))
         let pageTiles = tiles(onPage: currentPage)
@@ -614,7 +613,13 @@ final class PaginatedGridView: NSView {
         leftEdgeChevron.alphaValue = 0
         rightEdgeChevron.alphaValue = 0
 
-        let folderTarget = pendingFolderTarget
+        let folderTarget = pendingFolderTarget ?? {
+            guard let candidate = dwellCandidate else { return nil }
+            let pt = convert(event.locationInWindow, from: nil)
+            let centerInSelf = convert(candidate.iconCenterPoint, from: candidate)
+            let m = gridMetrics()
+            return (hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < m.iconSize * 0.34) ? candidate : nil
+        }()
         pendingFolderTarget?.isDropTargetHighlighted = false
         pendingFolderTarget = nil
         dwellCandidate = nil

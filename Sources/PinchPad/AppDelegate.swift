@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupMenuBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let btn = item.button {
-            let symbol = NSImage(systemSymbolName: "square.grid.3x3.fill", accessibilityDescription: "LaunchGrid")
+            let symbol = NSImage(systemSymbolName: "square.grid.3x3.fill", accessibilityDescription: "PinchPad")
             symbol?.isTemplate = true
             btn.image = symbol
         }
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
-        let openItem = NSMenuItem(title: "Open LaunchGrid", action: #selector(menuOpenTapped), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "Open PinchPad", action: #selector(menuOpenTapped), keyEquivalent: "")
         openItem.target = self
         openItem.image = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: nil)
         menu.addItem(openItem)
@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit LaunchGrid", action: #selector(menuQuitTapped), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit PinchPad", action: #selector(menuQuitTapped), keyEquivalent: "q")
         quitItem.target = self
         quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         menu.addItem(quitItem)

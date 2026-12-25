@@ -1,115 +1,128 @@
 import AppKit
-import CoreGraphics
 import Foundation
+import WebKit
 
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Resources"
+let svgPath = "\(outDir)/PinchPad.svg"
 let iconsetPath = "\(outDir)/AppIcon.iconset"
 let icnsPath = "\(outDir)/AppIcon.icns"
+let masterPath = "\(outDir)/master_1024.png"
 
 let fm = FileManager.default
+guard let svgData = try? String(contentsOfFile: svgPath, encoding: .utf8) else {
+    fputs("Missing SVG at \(svgPath)\n", stderr)
+    exit(1)
+}
+
 try? fm.removeItem(atPath: iconsetPath)
 try fm.createDirectory(atPath: iconsetPath, withIntermediateDirectories: true)
 
-func renderIcon(pixelSize: Int) -> NSBitmapImageRep {
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil,
-        pixelsWide: pixelSize,
-        pixelsHigh: pixelSize,
-        bitsPerSample: 8,
-        samplesPerPixel: 4,
-        hasAlpha: true,
-        isPlanar: false,
-        colorSpaceName: .deviceRGB,
-        bytesPerRow: 0,
-        bitsPerPixel: 0
-    )!
-    rep.size = NSSize(width: pixelSize, height: pixelSize)
+final class SVGRenderer: NSObject, WKNavigationDelegate {
+    private let webView: WKWebView
+    private let done: () -> Void
 
-    NSGraphicsContext.saveGraphicsState()
-    let ctx = NSGraphicsContext(bitmapImageRep: rep)!
-    NSGraphicsContext.current = ctx
-    let cg = ctx.cgContext
-    let s = CGFloat(pixelSize)
+    init(svgContent: String, done: @escaping () -> Void) {
+        self.done = done
+        let config = WKWebViewConfiguration()
+        self.webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1024, height: 1024), configuration: config)
+        super.init()
+        webView.navigationDelegate = self
+        webView.setValue(false, forKey: "drawsBackground")
 
-    // macOS app icon safe inset (~10% margin)
-    let inset = s * 0.095
-    let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let corner = rect.width * 0.225
-
-    // Subtle drop shadow
-    cg.saveGState()
-    cg.setShadow(offset: CGSize(width: 0, height: -s * 0.015), blur: s * 0.03, color: NSColor.black.withAlphaComponent(0.35).cgColor)
-    let basePath = CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
-    cg.addPath(basePath)
-    cg.setFillColor(NSColor(calibratedWhite: 0.14, alpha: 1.0).cgColor)
-    cg.fillPath()
-    cg.restoreGState()
-
-    // Clip to squircle & paint frosted dark glass gradient
-    cg.saveGState()
-    cg.addPath(basePath)
-    cg.clip()
-
-    let cs = CGColorSpaceCreateDeviceRGB()
-    let bgColors = [
-        NSColor(calibratedRed: 0.16, green: 0.18, blue: 0.24, alpha: 1.0).cgColor,
-        NSColor(calibratedRed: 0.09, green: 0.10, blue: 0.14, alpha: 1.0).cgColor
-    ] as CFArray
-    if let grad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0.0, 1.0]) {
-        cg.drawLinearGradient(grad, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+        let html = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8">
+        <style>
+          html, body {
+            margin: 0;
+            padding: 0;
+            width: 1024px;
+            height: 1024px;
+            background: transparent;
+            overflow: hidden;
+          }
+          svg {
+            display: block;
+            width: 1024px;
+            height: 1024px;
+          }
+        </style>
+        </head>
+        <body>\(svgContent)</body>
+        </html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
     }
 
-    // Specular rim highlight
-    cg.addPath(basePath)
-    cg.setStrokeColor(NSColor.white.withAlphaComponent(0.28).cgColor)
-    cg.setLineWidth(max(1.0, s * 0.012))
-    cg.strokePath()
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let snapConfig = WKSnapshotConfiguration()
+        snapConfig.rect = CGRect(x: 0, y: 0, width: 1024, height: 1024)
+        snapConfig.snapshotWidth = 1024
 
-    // 3x3 colorful rounded tiles inside
-    let tileColors: [NSColor] = [
-        NSColor(calibratedRed: 0.99, green: 0.37, blue: 0.34, alpha: 1.0),
-        NSColor(calibratedRed: 1.00, green: 0.62, blue: 0.22, alpha: 1.0),
-        NSColor(calibratedRed: 0.98, green: 0.82, blue: 0.25, alpha: 1.0),
-        NSColor(calibratedRed: 0.28, green: 0.84, blue: 0.45, alpha: 1.0),
-        NSColor(calibratedRed: 0.22, green: 0.78, blue: 0.88, alpha: 1.0),
-        NSColor(calibratedRed: 0.20, green: 0.54, blue: 0.98, alpha: 1.0),
-        NSColor(calibratedRed: 0.56, green: 0.42, blue: 0.98, alpha: 1.0),
-        NSColor(calibratedRed: 0.92, green: 0.38, blue: 0.76, alpha: 1.0),
-        NSColor(calibratedRed: 0.90, green: 0.93, blue: 0.97, alpha: 1.0)
-    ]
+        webView.takeSnapshot(with: snapConfig) { [weak self] image, error in
+            guard let self else { return }
+            if let error {
+                fputs("WKSnapshot error: \(error)\n", stderr)
+                exit(1)
+            }
+            guard let image,
+                  let tiff = image.tiffRepresentation,
+                  let rep = NSBitmapImageRep(data: tiff) else {
+                fputs("Failed to convert snapshot to PNG\n", stderr)
+                exit(1)
+            }
+            // Ensure exact 1024x1024 RGBA bitmap
+            guard let exactRep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 1024,
+                pixelsHigh: 1024,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else {
+                exit(1)
+            }
+            exactRep.size = NSSize(width: 1024, height: 1024)
+            NSGraphicsContext.saveGraphicsState()
+            if let ctx = NSGraphicsContext(bitmapImageRep: exactRep) {
+                NSGraphicsContext.current = ctx
+                ctx.imageInterpolation = .high
+                rep.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024))
+            }
+            NSGraphicsContext.restoreGraphicsState()
 
-    let innerPad = rect.width * 0.16
-    let gap = rect.width * 0.065
-    let tileSize = (rect.width - innerPad * 2 - gap * 2) / 3.0
-    let tileRadius = tileSize * 0.26
-
-    for idx in 0..<9 {
-        let col = idx % 3
-        let row = idx / 3
-        let tx = rect.minX + innerPad + CGFloat(col) * (tileSize + gap)
-        let ty = rect.maxY - innerPad - CGFloat(row + 1) * tileSize - CGFloat(row) * gap
-        let tRect = CGRect(x: tx, y: ty, width: tileSize, height: tileSize)
-        let tPath = CGPath(roundedRect: tRect, cornerWidth: tileRadius, cornerHeight: tileRadius, transform: nil)
-        cg.addPath(tPath)
-        cg.setFillColor(tileColors[idx].cgColor)
-        cg.fillPath()
-
-        // Subtle top gloss on each tile
-        cg.addPath(tPath)
-        cg.setStrokeColor(NSColor.white.withAlphaComponent(0.32).cgColor)
-        cg.setLineWidth(max(0.5, s * 0.004))
-        cg.strokePath()
+            if let png = exactRep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: masterPath))
+            }
+            self.done()
+        }
     }
-
-    cg.restoreGState()
-    NSGraphicsContext.restoreGraphicsState()
-    return rep
 }
 
-let masterPath = "\(outDir)/master_1024.png"
-let masterRep = renderIcon(pixelSize: 1024)
-if let png = masterRep.representation(using: .png, properties: [:]) {
-    try png.write(to: URL(fileURLWithPath: masterPath))
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+
+var finished = false
+let renderer = SVGRenderer(svgContent: svgData) {
+    finished = true
+    CFRunLoopStop(CFRunLoopGetMain())
+}
+_ = renderer
+
+let timeout = Date(timeIntervalSinceNow: 15)
+while !finished && Date() < timeout {
+    RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+}
+
+guard finished, fm.fileExists(atPath: masterPath) else {
+    fputs("Timed out rendering SVG\n", stderr)
+    exit(1)
 }
 
 let sizes: [(Int, String)] = [
@@ -139,7 +152,6 @@ for (px, filename) in sizes {
         sips.waitUntilExit()
     }
 }
-try? fm.removeItem(atPath: masterPath)
 
 let proc = Process()
 proc.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
@@ -151,5 +163,6 @@ if proc.terminationStatus != 0 {
     fputs("iconutil failed with status \(proc.terminationStatus)\n", stderr)
     exit(1)
 }
+
 try? fm.removeItem(atPath: iconsetPath)
-print("Generated \(icnsPath)")
+print("Generated \(icnsPath) from \(svgPath)")

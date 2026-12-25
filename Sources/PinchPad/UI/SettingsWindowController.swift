@@ -36,7 +36,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "LaunchGrid Settings"
+        window.title = "PinchPad Settings"
         window.center()
         window.isReleasedWhenClosed = false
 
