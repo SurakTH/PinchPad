@@ -1,0 +1,200 @@
+import Foundation
+
+final class AppScanner {
+    typealias ChangeHandler = () -> Void
+
+    private var watchers: [DispatchSourceFileSystemObject] = []
+    private var fileDescriptors: [Int32] = []
+    private var debounceWorkItem: DispatchWorkItem?
+    private let watchQueue = DispatchQueue(label: "com.local.launchgrid.appscanner.watch", qos: .utility)
+
+    deinit {
+        stopWatching()
+    }
+
+    func scan(includePlayCover: Bool) -> [AppItem] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+
+        var seenResolvedPaths = Set<String>()
+        var seenIDs = Set<String>()
+        var results: [AppItem] = []
+
+        func collect(from directory: URL, isUtility: Bool, isPlayCover: Bool, allowSubfolderDepth1: Bool) {
+            guard fm.fileExists(atPath: directory.path) else { return }
+            let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+            guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
+                return
+            }
+
+            for url in items {
+                let name = url.lastPathComponent
+                if name.hasSuffix(".app") {
+                    if let app = makeAppItem(url: url, isUtility: isUtility, isPlayCover: isPlayCover, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
+                        results.append(app)
+                    }
+                } else if allowSubfolderDepth1 {
+                    let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    if values?.isDirectory == true && values?.isSymbolicLink != true {
+                        // Avoid scanning /Applications/Utilities twice (handled separately as utility)
+                        if url.path == "/Applications/Utilities" || url.path == "/System/Applications/Utilities" {
+                            continue
+                        }
+                        if let subItems = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+                            for subURL in subItems where subURL.lastPathComponent.hasSuffix(".app") {
+                                if let app = makeAppItem(url: subURL, isUtility: isUtility, isPlayCover: isPlayCover, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
+                                    results.append(app)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        collect(from: URL(fileURLWithPath: "/Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: true)
+        collect(from: URL(fileURLWithPath: "/System/Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: false)
+        collect(from: URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true), isUtility: true, isPlayCover: false, allowSubfolderDepth1: false)
+        collect(from: URL(fileURLWithPath: "/Applications/Utilities", isDirectory: true), isUtility: true, isPlayCover: false, allowSubfolderDepth1: false)
+        collect(from: home.appendingPathComponent("Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: true)
+
+        if includePlayCover {
+            let playCoverDir = home
+                .appendingPathComponent("Library/Containers/io.playcover.PlayCover/Applications", isDirectory: true)
+            collect(from: playCoverDir, isUtility: false, isPlayCover: true, allowSubfolderDepth1: false)
+        }
+
+        results.sort { lhs, rhs in
+            lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+        return results
+    }
+
+    private func makeAppItem(
+        url: URL,
+        isUtility: Bool,
+        isPlayCover: Bool,
+        seenResolvedPaths: inout Set<String>,
+        seenIDs: inout Set<String>
+    ) -> AppItem? {
+        let resolvedURL = url.resolvingSymlinksInPath()
+        let resolvedPath = resolvedURL.path
+        guard FileManager.default.fileExists(atPath: resolvedPath) else { return nil }
+
+        let filename = resolvedURL.lastPathComponent
+        if filename == "LaunchGrid.app" {
+            return nil
+        }
+
+        let bundle = Bundle(url: resolvedURL)
+        let bundleID = bundle?.bundleIdentifier
+        if bundleID == "com.local.launchgrid" {
+            return nil
+        }
+
+        if seenResolvedPaths.contains(resolvedPath) {
+            return nil
+        }
+        seenResolvedPaths.insert(resolvedPath)
+
+        var id = (bundleID?.isEmpty == false ? bundleID! : resolvedPath)
+        if seenIDs.contains(id) {
+            id = resolvedPath
+        }
+        seenIDs.insert(id)
+
+        let displayName = resolveDisplayName(bundle: bundle, url: resolvedURL)
+        let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
+        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+
+        return AppItem(
+            id: id,
+            name: displayName,
+            path: resolvedPath,
+            bundleID: bundleID,
+            isUtility: isUtility,
+            isPlayCover: isPlayCover,
+            mtime: mtime
+        )
+    }
+
+    private func resolveDisplayName(bundle: Bundle?, url: URL) -> String {
+        let candidates: [Any?] = [
+            bundle?.localizedInfoDictionary?["CFBundleDisplayName"],
+            bundle?.infoDictionary?["CFBundleDisplayName"],
+            bundle?.localizedInfoDictionary?["CFBundleName"],
+            bundle?.infoDictionary?["CFBundleName"]
+        ]
+        for candidate in candidates {
+            if let str = candidate as? String {
+                let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return stripAppExtension(trimmed)
+                }
+            }
+        }
+        let fsName = FileManager.default.displayName(atPath: url.path)
+        return stripAppExtension(fsName)
+    }
+
+    private func stripAppExtension(_ name: String) -> String {
+        if name.hasSuffix(".app") {
+            return String(name.dropLast(4))
+        }
+        return name
+    }
+
+    func startWatching(includePlayCover: Bool, onChange: @escaping ChangeHandler) {
+        stopWatching()
+
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        var dirs: [URL] = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
+            home.appendingPathComponent("Applications", isDirectory: true)
+        ]
+        if includePlayCover {
+            dirs.append(home.appendingPathComponent("Library/Containers/io.playcover.PlayCover/Applications", isDirectory: true))
+        }
+
+        for dir in dirs where fm.fileExists(atPath: dir.path) {
+            let fd = open(dir.path, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            fileDescriptors.append(fd)
+
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: [.write, .delete, .rename, .extend],
+                queue: watchQueue
+            )
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.debounceWorkItem?.cancel()
+                let work = DispatchWorkItem {
+                    DispatchQueue.main.async {
+                        onChange()
+                    }
+                }
+                self.debounceWorkItem = work
+                self.watchQueue.asyncAfter(deadline: .now() + 1.0, execute: work)
+            }
+            source.setCancelHandler {
+                close(fd)
+            }
+            source.resume()
+            watchers.append(source)
+        }
+    }
+
+    func stopWatching() {
+        debounceWorkItem?.cancel()
+        debounceWorkItem = nil
+        for source in watchers {
+            source.cancel()
+        }
+        watchers.removeAll()
+        fileDescriptors.removeAll()
+    }
+}
