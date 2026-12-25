@@ -25,6 +25,7 @@ final class OverlayWindowController: NSWindowController {
     private var keyMonitor: Any?
     private var isClosing = false
     private var previousApp: NSRunningApplication?
+    private var savedPresentationOptions: NSApplication.PresentationOptions = []
 
     init(apps: [AppItem], layoutStore: LayoutStore, settings: AppSettings) {
         self.apps = apps
@@ -41,7 +42,9 @@ final class OverlayWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
+        // Sit just below the Dock so the Dock remains visible and interactive at the bottom
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
@@ -50,7 +53,7 @@ final class OverlayWindowController: NSWindowController {
         panel.hidesOnDeactivate = false
 
         super.init(window: panel)
-        setupUI(screenFrame: frame)
+        setupUI(screen: targetScreen)
         installKeyMonitor()
     }
 
@@ -71,14 +74,16 @@ final class OverlayWindowController: NSWindowController {
             ?? NSScreen.screens[0]
     }
 
-    private func setupUI(screenFrame: NSRect) {
+    private func setupUI(screen: NSScreen) {
         guard let panel = window else { return }
 
-        rootContainer.frame = NSRect(origin: .zero, size: screenFrame.size)
+        rootContainer.frame = NSRect(origin: .zero, size: screen.frame.size)
         rootContainer.wantsLayer = true
+        rootContainer.appearance = NSAppearance(named: .darkAqua)
         panel.contentView = rootContainer
 
         backdropView.translatesAutoresizingMaskIntoConstraints = false
+        backdropView.configure(for: screen)
         backdropView.onBackgroundClick = { [weak self] in
             self?.dismiss(launchedApp: false)
         }
@@ -149,24 +154,27 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
-        let topSafeOffset: CGFloat = 46
+        // Leave generous room above the Dock so icons & dots sit cleanly like Apple Launchpad
+        let dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let dotsBottomInset = max(24, dockHeight + 16)
+
         NSLayoutConstraint.activate([
             backdropView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             backdropView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
             backdropView.topAnchor.constraint(equalTo: rootContainer.topAnchor),
             backdropView.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor),
 
-            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: topSafeOffset),
+            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: 28),
             searchBar.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
-            searchBar.widthAnchor.constraint(equalToConstant: 280),
-            searchBar.heightAnchor.constraint(equalToConstant: 38),
+            searchBar.widthAnchor.constraint(equalToConstant: 246),
+            searchBar.heightAnchor.constraint(equalToConstant: 30),
 
-            pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -28),
+            pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -dotsBottomInset),
             pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
-            pageDots.heightAnchor.constraint(equalToConstant: 22),
+            pageDots.heightAnchor.constraint(equalToConstant: 14),
 
-            gridView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 18),
-            gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -14),
+            gridView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 14),
+            gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -12),
             gridView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             gridView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor)
         ])
@@ -180,6 +188,9 @@ final class OverlayWindowController: NSWindowController {
         if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
             previousApp = front
         }
+
+        savedPresentationOptions = NSApp.presentationOptions
+        NSApp.presentationOptions = [.autoHideMenuBar]
 
         rootContainer.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
@@ -221,12 +232,15 @@ final class OverlayWindowController: NSWindowController {
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             rootContainer.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
+            guard let self else { return }
+            NSApp.presentationOptions = self.savedPresentationOptions
+            self.backdropView.clearWallpaper()
             panel.orderOut(nil)
             panel.contentView = nil
-            if !launchedApp, let prev = self?.previousApp, !prev.isTerminated {
+            if !launchedApp, let prev = self.previousApp, !prev.isTerminated {
                 prev.activate(options: [])
             }
-            self?.onDismissed?(launchedApp)
+            self.onDismissed?(launchedApp)
         })
     }
 
@@ -313,7 +327,6 @@ final class OverlayWindowController: NSWindowController {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window == self.window else { return event }
 
-            // Let FolderModalView handle text editing when a field editor is active inside it
             if let modal = self.folderModal,
                let responder = self.window?.firstResponder as? NSTextView,
                responder.isDescendant(of: modal) {
@@ -359,7 +372,6 @@ final class OverlayWindowController: NSWindowController {
                 break
             }
 
-            // Type-anywhere search: if user types printable text without modifiers while search bar isn't focused
             if !event.modifierFlags.contains(.command),
                !event.modifierFlags.contains(.control),
                !event.modifierFlags.contains(.option),

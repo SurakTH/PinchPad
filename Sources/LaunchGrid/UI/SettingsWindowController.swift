@@ -15,8 +15,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rowsStepper = NSStepper()
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
-    private let playCoverCheckbox = NSButton(checkboxWithTitle: "Include PlayCover iOS apps", target: nil, action: nil)
+    private let builtInPinchButton = NSButton(title: "", target: nil, action: nil)
+    private let containersCheckbox = NSButton(checkboxWithTitle: "Scan Home container app folders (~/Library/Containers/*/Applications)", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
+    private let customFoldersStack = NSStackView()
     private let hiddenStack = NSStackView()
 
     init(settings: AppSettings, hiddenApps: [AppItem]) {
@@ -24,7 +26,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hiddenApps = hiddenApps
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 430),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 540),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -48,7 +50,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
-        root.spacing = 16
+        root.spacing = 14
         root.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
@@ -114,25 +116,51 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         sensRow.addArrangedSubview(sensitivitySlider)
         root.addArrangedSubview(sensRow)
 
-        let permBtn = NSButton(title: "Open Privacy & Security Settings…", target: self, action: #selector(openPrivacySettings))
-        root.addArrangedSubview(permBtn)
+        let gestureButtonsRow = NSStackView()
+        gestureButtonsRow.orientation = .horizontal
+        gestureButtonsRow.spacing = 10
+
+        builtInPinchButton.target = self
+        builtInPinchButton.action = #selector(toggleBuiltInPinch)
+        updateBuiltInPinchTitle()
+
+        let permBtn = NSButton(title: "Privacy & Security…", target: self, action: #selector(openPrivacySettings))
+        gestureButtonsRow.addArrangedSubview(builtInPinchButton)
+        gestureButtonsRow.addArrangedSubview(permBtn)
+        root.addArrangedSubview(gestureButtonsRow)
 
         root.addArrangedSubview(makeSeparator())
 
-        // General section
-        let genHeader = NSTextField(labelWithString: "General & Sources")
+        // App Discovery section
+        let genHeader = NSTextField(labelWithString: "App Discovery & Startup")
         genHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         root.addArrangedSubview(genHeader)
 
-        playCoverCheckbox.state = settings.includePlayCover ? .on : .off
-        playCoverCheckbox.target = self
-        playCoverCheckbox.action = #selector(toggleChanged)
-        root.addArrangedSubview(playCoverCheckbox)
+        containersCheckbox.state = settings.scanHomeContainers ? .on : .off
+        containersCheckbox.target = self
+        containersCheckbox.action = #selector(toggleChanged)
+        root.addArrangedSubview(containersCheckbox)
 
         launchAtLoginCheckbox.state = settings.launchAtLogin ? .on : .off
         launchAtLoginCheckbox.target = self
         launchAtLoginCheckbox.action = #selector(toggleChanged)
         root.addArrangedSubview(launchAtLoginCheckbox)
+
+        let customHeaderRow = NSStackView()
+        customHeaderRow.orientation = .horizontal
+        customHeaderRow.spacing = 10
+        let customLabel = NSTextField(labelWithString: "Additional App Folders:")
+        customLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        let addFolderBtn = NSButton(title: "Add Folder…", target: self, action: #selector(addFolderTapped))
+        customHeaderRow.addArrangedSubview(customLabel)
+        customHeaderRow.addArrangedSubview(addFolderBtn)
+        root.addArrangedSubview(customHeaderRow)
+
+        customFoldersStack.orientation = .vertical
+        customFoldersStack.alignment = .leading
+        customFoldersStack.spacing = 4
+        rebuildCustomFoldersList()
+        root.addArrangedSubview(customFoldersStack)
 
         if !hiddenApps.isEmpty {
             root.addArrangedSubview(makeSeparator())
@@ -167,13 +195,45 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let sep = NSBox()
         sep.boxType = .separator
         sep.translatesAutoresizingMaskIntoConstraints = false
-        sep.widthAnchor.constraint(equalToConstant: 410).isActive = true
+        sep.widthAnchor.constraint(equalToConstant: 470).isActive = true
         return sep
     }
 
     private func updateGridLabels() {
         columnsValueLabel.stringValue = "Columns: \(columnsStepper.integerValue)"
         rowsValueLabel.stringValue = "Rows: \(rowsStepper.integerValue)"
+    }
+
+    private func updateBuiltInPinchTitle() {
+        if SystemGestureManager.isBuiltInPinchDisabled() {
+            builtInPinchButton.title = "Restore macOS Built-in Pinch Gesture"
+        } else {
+            builtInPinchButton.title = "Disable macOS Built-in Pinch Gesture"
+        }
+    }
+
+    private func rebuildCustomFoldersList() {
+        customFoldersStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if settings.customFolders.isEmpty {
+            let emptyLabel = NSTextField(labelWithString: "None (scans /Applications, /System/Applications, ~/Applications)")
+            emptyLabel.font = .systemFont(ofSize: 11)
+            emptyLabel.textColor = .secondaryLabelColor
+            customFoldersStack.addArrangedSubview(emptyLabel)
+            return
+        }
+        for folder in settings.customFolders {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.spacing = 8
+            let pathLabel = NSTextField(labelWithString: folder)
+            pathLabel.font = .systemFont(ofSize: 11)
+            pathLabel.lineBreakMode = .byTruncatingMiddle
+            let removeBtn = NSButton(title: "Remove", target: self, action: #selector(removeFolderTapped(_:)))
+            removeBtn.identifier = NSUserInterfaceItemIdentifier(folder)
+            row.addArrangedSubview(pathLabel)
+            row.addArrangedSubview(removeBtn)
+            customFoldersStack.addArrangedSubview(row)
+        }
     }
 
     @objc private func gridChanged() {
@@ -185,7 +245,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleChanged() {
         settings.enableTrackpadPinch = (pinchCheckbox.state == .on)
-        settings.includePlayCover = (playCoverCheckbox.state == .on)
+        settings.scanHomeContainers = (containersCheckbox.state == .on)
         settings.launchAtLogin = (launchAtLoginCheckbox.state == .on)
         onSettingsChanged?(settings)
     }
@@ -193,6 +253,35 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     @objc private func sliderChanged() {
         let inverted = Float(0.48 - sensitivitySlider.doubleValue)
         settings.pinchSensitivity = max(0.12, min(0.36, inverted))
+        onSettingsChanged?(settings)
+    }
+
+    @objc private func toggleBuiltInPinch() {
+        let currentlyDisabled = SystemGestureManager.isBuiltInPinchDisabled()
+        SystemGestureManager.setBuiltInPinchDisabled(!currentlyDisabled)
+        updateBuiltInPinchTitle()
+    }
+
+    @objc private func addFolderTapped() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add App Folder"
+        if panel.runModal() == .OK, let url = panel.url {
+            let path = url.path
+            if !settings.customFolders.contains(path) {
+                settings.customFolders.append(path)
+                rebuildCustomFoldersList()
+                onSettingsChanged?(settings)
+            }
+        }
+    }
+
+    @objc private func removeFolderTapped(_ sender: NSButton) {
+        guard let path = sender.identifier?.rawValue else { return }
+        settings.customFolders.removeAll { $0 == path }
+        rebuildCustomFoldersList()
         onSettingsChanged?(settings)
     }
 

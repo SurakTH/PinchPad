@@ -15,7 +15,7 @@ final class IconCache {
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches", isDirectory: true)
         cacheDir = base.appendingPathComponent("com.local.launchgrid/icons", isDirectory: true)
         try? fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-        memoryCache.countLimit = 220
+        memoryCache.countLimit = 200
     }
 
     func purgeMemoryCache() {
@@ -34,11 +34,11 @@ final class IconCache {
             guard let self else { return }
             let image: NSImage = autoreleasepool {
                 if let diskImage = NSImage(contentsOf: fileURL) {
-                    diskImage.size = NSSize(width: 64, height: 64)
+                    diskImage.size = NSSize(width: 128, height: 128)
                     return diskImage
                 }
                 let rendered = self.renderAndStoreThumbnail(appPath: app.path, destination: fileURL)
-                rendered.size = NSSize(width: 64, height: 64)
+                rendered.size = NSSize(width: 128, height: 128)
                 return rendered
             }
             self.memoryCache.setObject(image, forKey: key)
@@ -55,31 +55,16 @@ final class IconCache {
         }
         let fileURL = cacheDir.appendingPathComponent("\(key).png")
         if let diskImage = NSImage(contentsOf: fileURL) {
-            diskImage.size = NSSize(width: 64, height: 64)
+            diskImage.size = NSSize(width: 128, height: 128)
             memoryCache.setObject(diskImage, forKey: key)
             return diskImage
         }
         return nil
     }
 
-    func prewarmDiskCache(for apps: [AppItem]) {
-        diskQueue.async { [weak self] in
-            guard let self else { return }
-            for app in apps {
-                autoreleasepool {
-                    let key = self.cacheKey(for: app)
-                    let fileURL = self.cacheDir.appendingPathComponent("\(key).png")
-                    if !FileManager.default.fileExists(atPath: fileURL.path) {
-                        _ = self.renderAndStoreThumbnail(appPath: app.path, destination: fileURL)
-                    }
-                }
-            }
-        }
-    }
-
     private func renderAndStoreThumbnail(appPath: String, destination: URL) -> NSImage {
         let rawIcon = NSWorkspace.shared.icon(forFile: appPath)
-        let pxSize = 128
+        let pxSize = 256
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: pxSize,
@@ -113,14 +98,15 @@ final class IconCache {
             try? pngData.write(to: destination, options: .atomic)
         }
 
-        let finalImage = NSImage(size: NSSize(width: 64, height: 64))
+        let finalImage = NSImage(size: NSSize(width: 128, height: 128))
         finalImage.addRepresentation(rep)
         return finalImage
     }
 
     private func cacheKey(for app: AppItem) -> String {
-        let raw = "\(app.path)|\(Int64(app.mtime))"
+        let raw = "v2|\(app.path)|\(Int64(app.mtime))"
         let digest = SHA256.hash(data: Data(raw.utf8))
-        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+        let hex = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+        return "v2_\(hex)"
     }
 }

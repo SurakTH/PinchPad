@@ -12,7 +12,7 @@ final class AppScanner {
         stopWatching()
     }
 
-    func scan(includePlayCover: Bool) -> [AppItem] {
+    func scan(scanHomeContainers: Bool, customFolders: [String]) -> [AppItem] {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
 
@@ -20,7 +20,7 @@ final class AppScanner {
         var seenIDs = Set<String>()
         var results: [AppItem] = []
 
-        func collect(from directory: URL, isUtility: Bool, isPlayCover: Bool, allowSubfolderDepth1: Bool) {
+        func collect(from directory: URL, isUtility: Bool, allowSubfolderDepth1: Bool) {
             guard fm.fileExists(atPath: directory.path) else { return }
             let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
             guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
@@ -30,19 +30,18 @@ final class AppScanner {
             for url in items {
                 let name = url.lastPathComponent
                 if name.hasSuffix(".app") {
-                    if let app = makeAppItem(url: url, isUtility: isUtility, isPlayCover: isPlayCover, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
+                    if let app = makeAppItem(url: url, isUtility: isUtility, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
                         results.append(app)
                     }
                 } else if allowSubfolderDepth1 {
                     let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                     if values?.isDirectory == true && values?.isSymbolicLink != true {
-                        // Avoid scanning /Applications/Utilities twice (handled separately as utility)
                         if url.path == "/Applications/Utilities" || url.path == "/System/Applications/Utilities" {
                             continue
                         }
                         if let subItems = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
                             for subURL in subItems where subURL.lastPathComponent.hasSuffix(".app") {
-                                if let app = makeAppItem(url: subURL, isUtility: isUtility, isPlayCover: isPlayCover, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
+                                if let app = makeAppItem(url: subURL, isUtility: isUtility, seenResolvedPaths: &seenResolvedPaths, seenIDs: &seenIDs) {
                                     results.append(app)
                                 }
                             }
@@ -52,16 +51,32 @@ final class AppScanner {
             }
         }
 
-        collect(from: URL(fileURLWithPath: "/Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: true)
-        collect(from: URL(fileURLWithPath: "/System/Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: false)
-        collect(from: URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true), isUtility: true, isPlayCover: false, allowSubfolderDepth1: false)
-        collect(from: URL(fileURLWithPath: "/Applications/Utilities", isDirectory: true), isUtility: true, isPlayCover: false, allowSubfolderDepth1: false)
-        collect(from: home.appendingPathComponent("Applications", isDirectory: true), isUtility: false, isPlayCover: false, allowSubfolderDepth1: true)
+        collect(from: URL(fileURLWithPath: "/Applications", isDirectory: true), isUtility: false, allowSubfolderDepth1: true)
+        collect(from: URL(fileURLWithPath: "/System/Applications", isDirectory: true), isUtility: false, allowSubfolderDepth1: false)
+        collect(from: URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true), isUtility: true, allowSubfolderDepth1: false)
+        collect(from: URL(fileURLWithPath: "/Applications/Utilities", isDirectory: true), isUtility: true, allowSubfolderDepth1: false)
+        collect(from: home.appendingPathComponent("Applications", isDirectory: true), isUtility: false, allowSubfolderDepth1: true)
 
-        if includePlayCover {
-            let playCoverDir = home
-                .appendingPathComponent("Library/Containers/io.playcover.PlayCover/Applications", isDirectory: true)
-            collect(from: playCoverDir, isUtility: false, isPlayCover: true, allowSubfolderDepth1: false)
+        if scanHomeContainers {
+            let containersDir = home.appendingPathComponent("Library/Containers", isDirectory: true)
+            if let containerDirs = try? fm.contentsOfDirectory(
+                at: containersDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for container in containerDirs {
+                    let appSubdir = container.appendingPathComponent("Applications", isDirectory: true)
+                    if fm.fileExists(atPath: appSubdir.path) {
+                        collect(from: appSubdir, isUtility: false, allowSubfolderDepth1: false)
+                    }
+                }
+            }
+        }
+
+        for folderPath in customFolders {
+            let expanded = (folderPath as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded, isDirectory: true)
+            collect(from: url, isUtility: false, allowSubfolderDepth1: true)
         }
 
         results.sort { lhs, rhs in
@@ -73,7 +88,6 @@ final class AppScanner {
     private func makeAppItem(
         url: URL,
         isUtility: Bool,
-        isPlayCover: Bool,
         seenResolvedPaths: inout Set<String>,
         seenIDs: inout Set<String>
     ) -> AppItem? {
@@ -113,7 +127,6 @@ final class AppScanner {
             path: resolvedPath,
             bundleID: bundleID,
             isUtility: isUtility,
-            isPlayCover: isPlayCover,
             mtime: mtime
         )
     }
@@ -144,7 +157,7 @@ final class AppScanner {
         return name
     }
 
-    func startWatching(includePlayCover: Bool, onChange: @escaping ChangeHandler) {
+    func startWatching(scanHomeContainers: Bool, customFolders: [String], onChange: @escaping ChangeHandler) {
         stopWatching()
 
         let fm = FileManager.default
@@ -155,8 +168,26 @@ final class AppScanner {
             URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true),
             home.appendingPathComponent("Applications", isDirectory: true)
         ]
-        if includePlayCover {
-            dirs.append(home.appendingPathComponent("Library/Containers/io.playcover.PlayCover/Applications", isDirectory: true))
+
+        if scanHomeContainers {
+            let containersDir = home.appendingPathComponent("Library/Containers", isDirectory: true)
+            if let containerDirs = try? fm.contentsOfDirectory(
+                at: containersDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for container in containerDirs {
+                    let appSubdir = container.appendingPathComponent("Applications", isDirectory: true)
+                    if fm.fileExists(atPath: appSubdir.path) {
+                        dirs.append(appSubdir)
+                    }
+                }
+            }
+        }
+
+        for folderPath in customFolders {
+            let expanded = (folderPath as NSString).expandingTildeInPath
+            dirs.append(URL(fileURLWithPath: expanded, isDirectory: true))
         }
 
         for dir in dirs where fm.fileExists(atPath: dir.path) {

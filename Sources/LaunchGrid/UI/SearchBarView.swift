@@ -6,7 +6,8 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
     var onEscape: (() -> Void)?
 
     private let innerContent = NSView()
-    private let iconView = NSImageView()
+    private let centeredPlaceholderStack = NSStackView()
+    private let leftIconView = NSImageView()
     private let textField = NSTextField()
     private let clearButton = NSButton()
     private var glassHost: NSView!
@@ -15,7 +16,7 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         get { textField.stringValue }
         set {
             textField.stringValue = newValue
-            updateClearButtonVisibility()
+            updateSearchAppearance()
             onQueryChanged?(newValue)
         }
     }
@@ -31,67 +32,91 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
 
     private func setup() {
         wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
 
-        if let symbol = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search") {
-            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-            iconView.image = symbol.withSymbolConfiguration(config)
+        // Centered placeholder ("🔍 Search") matching classic Apple Launchpad
+        let centerIcon = NSImageView()
+        if let sym = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            centerIcon.image = sym.withSymbolConfiguration(cfg)
         }
-        iconView.contentTintColor = NSColor.white.withAlphaComponent(0.75)
-        iconView.translatesAutoresizingMaskIntoConstraints = false
+        centerIcon.contentTintColor = NSColor.white.withAlphaComponent(0.72)
+
+        let centerLabel = NSTextField(labelWithString: "Search")
+        centerLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
+        centerLabel.textColor = NSColor.white.withAlphaComponent(0.72)
+
+        centeredPlaceholderStack.orientation = .horizontal
+        centeredPlaceholderStack.alignment = .centerY
+        centeredPlaceholderStack.spacing = 6
+        centeredPlaceholderStack.addArrangedSubview(centerIcon)
+        centeredPlaceholderStack.addArrangedSubview(centerLabel)
+        centeredPlaceholderStack.translatesAutoresizingMaskIntoConstraints = false
+
+        // Left-aligned icon shown while typing
+        if let symbol = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search") {
+            let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+            leftIconView.image = symbol.withSymbolConfiguration(config)
+        }
+        leftIconView.contentTintColor = NSColor.white.withAlphaComponent(0.75)
+        leftIconView.isHidden = true
+        leftIconView.translatesAutoresizingMaskIntoConstraints = false
 
         textField.isBordered = false
         textField.drawsBackground = false
         textField.focusRingType = .none
-        textField.font = NSFont.systemFont(ofSize: 15, weight: .regular)
+        textField.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
         textField.textColor = .white
-        textField.placeholderAttributedString = NSAttributedString(
-            string: "Search",
-            attributes: [
-                .foregroundColor: NSColor.white.withAlphaComponent(0.55),
-                .font: NSFont.systemFont(ofSize: 15, weight: .regular)
-            ]
-        )
         textField.delegate = self
         textField.translatesAutoresizingMaskIntoConstraints = false
 
         if let clearSymbol = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Clear") {
-            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
             clearButton.image = clearSymbol.withSymbolConfiguration(config)
         }
         clearButton.isBordered = false
-        clearButton.contentTintColor = NSColor.white.withAlphaComponent(0.65)
+        clearButton.contentTintColor = NSColor.white.withAlphaComponent(0.60)
         clearButton.target = self
         clearButton.action = #selector(clearTapped)
         clearButton.isHidden = true
         clearButton.translatesAutoresizingMaskIntoConstraints = false
 
-        innerContent.addSubview(iconView)
+        innerContent.wantsLayer = true
+        innerContent.layer?.borderWidth = 0.5
+        innerContent.layer?.borderColor = NSColor.white.withAlphaComponent(0.26).cgColor
+        innerContent.layer?.cornerRadius = 7
+        innerContent.addSubview(centeredPlaceholderStack)
+        innerContent.addSubview(leftIconView)
         innerContent.addSubview(textField)
         innerContent.addSubview(clearButton)
 
         NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: innerContent.leadingAnchor, constant: 14),
-            iconView.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 16),
-            iconView.heightAnchor.constraint(equalToConstant: 16),
+            centeredPlaceholderStack.centerXAnchor.constraint(equalTo: innerContent.centerXAnchor),
+            centeredPlaceholderStack.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
 
-            clearButton.trailingAnchor.constraint(equalTo: innerContent.trailingAnchor, constant: -10),
+            leftIconView.leadingAnchor.constraint(equalTo: innerContent.leadingAnchor, constant: 10),
+            leftIconView.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
+            leftIconView.widthAnchor.constraint(equalToConstant: 14),
+            leftIconView.heightAnchor.constraint(equalToConstant: 14),
+
+            clearButton.trailingAnchor.constraint(equalTo: innerContent.trailingAnchor, constant: -8),
             clearButton.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
-            clearButton.widthAnchor.constraint(equalToConstant: 18),
-            clearButton.heightAnchor.constraint(equalToConstant: 18),
+            clearButton.widthAnchor.constraint(equalToConstant: 16),
+            clearButton.heightAnchor.constraint(equalToConstant: 16),
 
-            textField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
-            textField.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -6),
+            textField.leadingAnchor.constraint(equalTo: leftIconView.trailingAnchor, constant: 6),
+            textField.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -4),
             textField.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor)
         ])
 
         glassHost = GlassFactory.makeGlassView(
-            style: .regular,
-            cornerRadius: 19,
-            tint: NSColor.white.withAlphaComponent(0.06),
+            style: .clear,
+            cornerRadius: 7,
+            tint: NSColor.black.withAlphaComponent(0.18),
             interactive: true,
             content: innerContent
         )
+        glassHost.appearance = NSAppearance(named: .darkAqua)
         glassHost.translatesAutoresizingMaskIntoConstraints = false
         addSubview(glassHost)
 
@@ -112,7 +137,7 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         if let editor = textField.currentEditor() {
             editor.selectedRange = NSRange(location: (updated as NSString).length, length: 0)
         }
-        updateClearButtonVisibility()
+        updateSearchAppearance()
         onQueryChanged?(updated)
     }
 
@@ -128,12 +153,15 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         clear()
     }
 
-    private func updateClearButtonVisibility() {
-        clearButton.isHidden = textField.stringValue.isEmpty
+    private func updateSearchAppearance() {
+        let isEmpty = textField.stringValue.isEmpty
+        centeredPlaceholderStack.isHidden = !isEmpty
+        leftIconView.isHidden = isEmpty
+        clearButton.isHidden = isEmpty
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        updateClearButtonVisibility()
+        updateSearchAppearance()
         onQueryChanged?(textField.stringValue)
     }
 

@@ -6,7 +6,6 @@ final class PageDotsView: NSView {
     private var pageCount: Int = 1
     private var currentPage: Int = 0
     private let stackView = NSStackView()
-    private var glassHost: NSView!
     private var dotButtons: [NSButton] = []
 
     override init(frame frameRect: NSRect) {
@@ -19,36 +18,18 @@ final class PageDotsView: NSView {
     }
 
     private func setup() {
+        wantsLayer = true
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = 8
-        stackView.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+        stackView.spacing = 10
         stackView.translatesAutoresizingMaskIntoConstraints = false
-
-        let container = NSView()
-        container.addSubview(stackView)
-        NSLayoutConstraint.activate([
-            stackView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stackView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: container.topAnchor),
-            stackView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
-
-        glassHost = GlassFactory.makeGlassView(
-            style: .clear,
-            cornerRadius: 11,
-            tint: NSColor.white.withAlphaComponent(0.05),
-            interactive: true,
-            content: container
-        )
-        glassHost.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(glassHost)
+        addSubview(stackView)
 
         NSLayoutConstraint.activate([
-            glassHost.leadingAnchor.constraint(equalTo: leadingAnchor),
-            glassHost.trailingAnchor.constraint(equalTo: trailingAnchor),
-            glassHost.topAnchor.constraint(equalTo: topAnchor),
-            glassHost.bottomAnchor.constraint(equalTo: bottomAnchor)
+            stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stackView.topAnchor.constraint(equalTo: topAnchor),
+            stackView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 
@@ -65,14 +46,18 @@ final class PageDotsView: NSView {
                 btn.isBordered = false
                 btn.title = ""
                 btn.wantsLayer = true
-                btn.layer?.cornerRadius = 4
+                btn.layer?.cornerRadius = 3.5
+                btn.layer?.shadowColor = NSColor.black.withAlphaComponent(0.45).cgColor
+                btn.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+                btn.layer?.shadowRadius = 1.5
+                btn.layer?.shadowOpacity = 1.0
                 btn.tag = idx
                 btn.target = self
                 btn.action = #selector(dotTapped(_:))
                 btn.translatesAutoresizingMaskIntoConstraints = false
                 NSLayoutConstraint.activate([
-                    btn.widthAnchor.constraint(equalToConstant: 8),
-                    btn.heightAnchor.constraint(equalToConstant: 8)
+                    btn.widthAnchor.constraint(equalToConstant: 7),
+                    btn.heightAnchor.constraint(equalToConstant: 7)
                 ])
                 stackView.addArrangedSubview(btn)
                 dotButtons.append(btn)
@@ -83,7 +68,7 @@ final class PageDotsView: NSView {
             let active = (idx == self.currentPage)
             btn.layer?.backgroundColor = active
                 ? NSColor.white.withAlphaComponent(0.95).cgColor
-                : NSColor.white.withAlphaComponent(0.32).cgColor
+                : NSColor.white.withAlphaComponent(0.35).cgColor
         }
     }
 

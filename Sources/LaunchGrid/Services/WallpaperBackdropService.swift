@@ -1,0 +1,55 @@
+import AppKit
+import CoreImage
+import ImageIO
+
+enum WallpaperBackdropService {
+    static func blurredWallpaper(for screen: NSScreen) -> CGImage? {
+        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
+            return nil
+        }
+
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
+            return nil
+        }
+
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return nil
+        }
+
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 480
+        ]
+
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+
+        let ciInput = CIImage(cgImage: thumb)
+        let extent = ciInput.extent
+
+        let clamped = ciInput.clampedToExtent()
+        guard let blur = CIFilter(name: "CIGaussianBlur") else { return nil }
+        blur.setValue(clamped, forKey: kCIInputImageKey)
+        blur.setValue(22.0, forKey: kCIInputRadiusKey)
+
+        guard let blurred = blur.outputImage else { return nil }
+
+        let tuned: CIImage
+        if let color = CIFilter(name: "CIColorControls") {
+            color.setValue(blurred, forKey: kCIInputImageKey)
+            color.setValue(1.15, forKey: kCIInputSaturationKey)
+            color.setValue(-0.05, forKey: kCIInputBrightnessKey)
+            color.setValue(1.03, forKey: kCIInputContrastKey)
+            tuned = color.outputImage ?? blurred
+        } else {
+            tuned = blurred
+        }
+
+        let cropped = tuned.cropped(to: extent)
+        let context = CIContext(options: [.useSoftwareRenderer: false])
+        return context.createCGImage(cropped, from: extent)
+    }
+}

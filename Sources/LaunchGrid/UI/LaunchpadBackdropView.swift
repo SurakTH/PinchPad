@@ -3,7 +3,8 @@ import AppKit
 final class LaunchpadBackdropView: NSView {
     var onBackgroundClick: (() -> Void)?
 
-    private let visualEffectView = NSVisualEffectView()
+    private let wallpaperLayer = CALayer()
+    private let fallbackBlurView = NSVisualEffectView()
     private let scrimLayer = CALayer()
     private var mouseDownPoint: NSPoint?
 
@@ -18,27 +19,52 @@ final class LaunchpadBackdropView: NSView {
 
     private func setup() {
         wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
 
-        visualEffectView.material = .fullScreenUI
-        visualEffectView.blendingMode = .behindWindow
-        visualEffectView.state = .active
-        visualEffectView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(visualEffectView)
+        fallbackBlurView.appearance = NSAppearance(named: .darkAqua)
+        fallbackBlurView.material = .hudWindow
+        fallbackBlurView.blendingMode = .behindWindow
+        fallbackBlurView.state = .active
+        fallbackBlurView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(fallbackBlurView)
 
         NSLayoutConstraint.activate([
-            visualEffectView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            visualEffectView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            visualEffectView.topAnchor.constraint(equalTo: topAnchor),
-            visualEffectView.bottomAnchor.constraint(equalTo: bottomAnchor)
+            fallbackBlurView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            fallbackBlurView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            fallbackBlurView.topAnchor.constraint(equalTo: topAnchor),
+            fallbackBlurView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
-        // Subtle adaptive scrim so white San Francisco labels stay crisp over bright wallpapers
-        scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
+        wallpaperLayer.contentsGravity = .resizeAspectFill
+        wallpaperLayer.masksToBounds = true
+        wallpaperLayer.isHidden = true
+        layer?.addSublayer(wallpaperLayer)
+
+        scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.28).cgColor
         layer?.addSublayer(scrimLayer)
+    }
+
+    func configure(for screen: NSScreen) {
+        if let cgImage = WallpaperBackdropService.blurredWallpaper(for: screen) {
+            wallpaperLayer.contents = cgImage
+            wallpaperLayer.isHidden = false
+            fallbackBlurView.isHidden = true
+            scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.28).cgColor
+        } else {
+            wallpaperLayer.contents = nil
+            wallpaperLayer.isHidden = true
+            fallbackBlurView.isHidden = false
+            scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
+        }
+    }
+
+    func clearWallpaper() {
+        wallpaperLayer.contents = nil
     }
 
     override func layout() {
         super.layout()
+        wallpaperLayer.frame = bounds
         scrimLayer.frame = bounds
     }
 

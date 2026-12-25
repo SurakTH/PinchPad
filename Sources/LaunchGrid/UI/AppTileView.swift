@@ -10,6 +10,7 @@ final class AppTileView: NSView {
     let content: Content
     let pageIndex: Int
     let entryIndex: Int
+    let iconSize: CGFloat
 
     var onActivate: ((AppTileView) -> Void)?
     var onContextAction: ((ContextAction, AppTileView) -> Void)?
@@ -47,10 +48,11 @@ final class AppTileView: NSView {
         }
     }
 
-    init(frame: NSRect, content: Content, pageIndex: Int, entryIndex: Int) {
+    init(frame: NSRect, content: Content, pageIndex: Int, entryIndex: Int, iconSize: CGFloat = 96) {
         self.content = content
         self.pageIndex = pageIndex
         self.entryIndex = entryIndex
+        self.iconSize = iconSize
         super.init(frame: frame)
         setup()
     }
@@ -61,10 +63,11 @@ final class AppTileView: NSView {
 
     private func setup() {
         wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
 
         selectionPill.wantsLayer = true
         selectionPill.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
-        selectionPill.layer?.cornerRadius = 16
+        selectionPill.layer?.cornerRadius = 18
         selectionPill.layer?.borderWidth = 0.5
         selectionPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
         selectionPill.isHidden = true
@@ -75,24 +78,24 @@ final class AppTileView: NSView {
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconContainer)
 
+        let ringSize = iconSize + 14
         dropHighlightRing.wantsLayer = true
-        dropHighlightRing.layer?.cornerRadius = 20
+        dropHighlightRing.layer?.cornerRadius = ringSize * 0.23
         dropHighlightRing.layer?.borderWidth = 2.5
-        dropHighlightRing.layer?.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        dropHighlightRing.layer?.borderColor = NSColor.white.withAlphaComponent(0.88).cgColor
         dropHighlightRing.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
         dropHighlightRing.isHidden = true
         dropHighlightRing.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dropHighlightRing)
 
         titleLabel.alignment = .center
-        titleLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-        titleLabel.textColor = NSColor.white.withAlphaComponent(0.95)
-        titleLabel.maximumNumberOfLines = 2
+        titleLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        titleLabel.textColor = NSColor.white.withAlphaComponent(0.96)
+        titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.cell?.truncatesLastVisibleLine = true
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.65)
         shadow.shadowOffset = NSSize(width: 0, height: -1)
         shadow.shadowBlurRadius = 3
         titleLabel.shadow = shadow
@@ -105,18 +108,18 @@ final class AppTileView: NSView {
             selectionPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
 
             iconContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconContainer.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            iconContainer.widthAnchor.constraint(equalToConstant: 64),
-            iconContainer.heightAnchor.constraint(equalToConstant: 64),
+            iconContainer.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            iconContainer.widthAnchor.constraint(equalToConstant: iconSize),
+            iconContainer.heightAnchor.constraint(equalToConstant: iconSize),
 
             dropHighlightRing.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
             dropHighlightRing.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
-            dropHighlightRing.widthAnchor.constraint(equalToConstant: 78),
-            dropHighlightRing.heightAnchor.constraint(equalToConstant: 78),
+            dropHighlightRing.widthAnchor.constraint(equalToConstant: ringSize),
+            dropHighlightRing.heightAnchor.constraint(equalToConstant: ringSize),
 
             titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 6),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
         ])
 
         configureContent()
@@ -141,15 +144,15 @@ final class AppTileView: NSView {
 
         case .folder(let folder, let apps):
             titleLabel.stringValue = folder.name
-            let miniGrid = NSView(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
-            let pad: CGFloat = 7
-            let gap: CGFloat = 3
-            let cellSize: CGFloat = (64 - pad * 2 - gap * 2) / 3.0
+            let miniGrid = NSView(frame: NSRect(x: 0, y: 0, width: iconSize, height: iconSize))
+            let pad = max(8, floor(iconSize * 0.115))
+            let gap = max(3, floor(iconSize * 0.045))
+            let cellSize = (iconSize - pad * 2 - gap * 2) / 3.0
             for (idx, app) in apps.prefix(9).enumerated() {
                 let col = idx % 3
                 let row = idx / 3
                 let x = pad + CGFloat(col) * (cellSize + gap)
-                let y = 64 - pad - CGFloat(row + 1) * cellSize - CGFloat(row) * gap
+                let y = iconSize - pad - CGFloat(row + 1) * cellSize - CGFloat(row) * gap
                 let miniView = NSImageView(frame: NSRect(x: x, y: y, width: cellSize, height: cellSize))
                 miniView.imageScaling = .scaleProportionallyUpOrDown
                 if let cached = IconCache.shared.cachedMiniIcon(for: app) {
@@ -162,13 +165,15 @@ final class AppTileView: NSView {
                 miniGrid.addSubview(miniView)
             }
 
+            let corner = floor(iconSize * 0.225)
             let glass = GlassFactory.makeGlassView(
                 style: .regular,
-                cornerRadius: 16,
-                tint: NSColor.white.withAlphaComponent(0.08),
+                cornerRadius: corner,
+                tint: NSColor.white.withAlphaComponent(0.12),
                 interactive: true,
                 content: miniGrid
             )
+            glass.appearance = NSAppearance(named: .darkAqua)
             glass.translatesAutoresizingMaskIntoConstraints = false
             iconContainer.addSubview(glass)
             NSLayoutConstraint.activate([
@@ -197,7 +202,7 @@ final class AppTileView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        animateScale(1.06)
+        animateScale(1.05)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -206,7 +211,6 @@ final class AppTileView: NSView {
 
     private func animateScale(_ scale: CGFloat) {
         guard let layer = iconContainer.layer else { return }
-        let bounds = iconContainer.bounds
         layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layer.position = CGPoint(x: iconContainer.frame.midX, y: iconContainer.frame.midY)
         let spring = CASpringAnimation(keyPath: "transform.scale")
@@ -218,7 +222,6 @@ final class AppTileView: NSView {
         spring.duration = spring.settlingDuration
         layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
         layer.add(spring, forKey: "hoverScale")
-        _ = bounds
     }
 
     func makeDragSnapshot() -> NSImage? {

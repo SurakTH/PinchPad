@@ -5,8 +5,32 @@ struct AppSettings: Codable {
     var rows: Int = 5
     var enableTrackpadPinch: Bool = true
     var pinchSensitivity: Float = 0.22
-    var includePlayCover: Bool = true
+    var scanHomeContainers: Bool = true
+    var customFolders: [String] = []
     var launchAtLogin: Bool = true
+
+    enum CodingKeys: String, CodingKey {
+        case columns
+        case rows
+        case enableTrackpadPinch
+        case pinchSensitivity
+        case scanHomeContainers
+        case customFolders
+        case launchAtLogin
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        columns = try c.decodeIfPresent(Int.self, forKey: .columns) ?? 7
+        rows = try c.decodeIfPresent(Int.self, forKey: .rows) ?? 5
+        enableTrackpadPinch = try c.decodeIfPresent(Bool.self, forKey: .enableTrackpadPinch) ?? true
+        pinchSensitivity = try c.decodeIfPresent(Float.self, forKey: .pinchSensitivity) ?? 0.22
+        scanHomeContainers = try c.decodeIfPresent(Bool.self, forKey: .scanHomeContainers) ?? true
+        customFolders = try c.decodeIfPresent([String].self, forKey: .customFolders) ?? []
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true
+    }
 
     var pageCapacity: Int {
         max(1, columns * rows)

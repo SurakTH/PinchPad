@@ -27,7 +27,6 @@ final class PaginatedGridView: NSView {
     // 2-finger swipe state
     private var swipeOffsetX: CGFloat = 0
     private var isSwiping = false
-    private var swipeResetTimer: Timer?
 
     // Drag & Drop state
     private var draggedTile: AppTileView?
@@ -52,6 +51,7 @@ final class PaginatedGridView: NSView {
 
     private func setup() {
         wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
         pagesContainer.wantsLayer = true
         pagesContainer.frame = bounds
         pagesContainer.autoresizingMask = [.width, .height]
@@ -135,6 +135,36 @@ final class PaginatedGridView: NSView {
         layoutPageViews(animated: false)
     }
 
+    private func computeIconSize(cellW: CGFloat, cellH: CGFloat) -> CGFloat {
+        let candidate = floor(min(cellW * 0.62, cellH * 0.66))
+        return max(72, min(104, candidate))
+    }
+
+    private func gridMetrics() -> (originX: CGFloat, originY: CGFloat, cellW: CGFloat, cellH: CGFloat, iconSize: CGFloat) {
+        let w = bounds.width
+        let h = bounds.height
+        let horizontalInset = max(48, w * 0.085)
+        let topInset: CGFloat = 10
+        let bottomInset: CGFloat = 10
+        let usableW = max(200, w - horizontalInset * 2)
+        let usableH = max(200, h - topInset - bottomInset)
+
+        let cellW = usableW / CGFloat(columns)
+        let cellH = usableH / CGFloat(rows)
+        let iconSize = computeIconSize(cellW: cellW, cellH: cellH)
+        return (horizontalInset, h - topInset, cellW, cellH, iconSize)
+    }
+
+    private func frameForSlot(index: Int, metrics m: (originX: CGFloat, originY: CGFloat, cellW: CGFloat, cellH: CGFloat, iconSize: CGFloat)) -> NSRect {
+        let col = index % columns
+        let row = index / columns
+        let tileW = min(m.cellW - 4, m.iconSize + 56)
+        let tileH = min(m.cellH, m.iconSize + 36)
+        let x = m.originX + CGFloat(col) * m.cellW + (m.cellW - tileW) * 0.5
+        let y = m.originY - CGFloat(row + 1) * m.cellH + (m.cellH - tileH) * 0.5
+        return NSRect(x: x, y: y, width: tileW, height: tileH)
+    }
+
     private func rebuildPages() {
         pageViews.forEach { $0.removeFromSuperview() }
         pageViews.removeAll()
@@ -144,6 +174,7 @@ final class PaginatedGridView: NSView {
         currentPage = max(0, min(currentPage, pageCount - 1))
 
         let cap = max(1, columns * rows)
+        let m = gridMetrics()
 
         for pIdx in 0..<pageCount {
             let pageView = NSView(frame: bounds)
@@ -157,7 +188,7 @@ final class PaginatedGridView: NSView {
                 if start < end {
                     let slice = results[start..<end]
                     for (eIdx, app) in slice.enumerated() {
-                        let tile = makeTile(content: .app(app), pageIndex: pIdx, entryIndex: eIdx)
+                        let tile = makeTile(content: .app(app), pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
                         tile.isSelected = (pIdx == 0 && eIdx == selectedIndex)
                         pageView.addSubview(tile)
                         tileViews.append(tile)
@@ -180,7 +211,7 @@ final class PaginatedGridView: NSView {
                         content = .folder(folder, folderApps)
                     }
                     guard let content else { continue }
-                    let tile = makeTile(content: content, pageIndex: pIdx, entryIndex: eIdx)
+                    let tile = makeTile(content: content, pageIndex: pIdx, entryIndex: eIdx, iconSize: m.iconSize)
                     pageView.addSubview(tile)
                     tileViews.append(tile)
                 }
@@ -191,8 +222,8 @@ final class PaginatedGridView: NSView {
         onPageChanged?(currentPage, pageCount)
     }
 
-    private func makeTile(content: AppTileView.Content, pageIndex: Int, entryIndex: Int) -> AppTileView {
-        let tile = AppTileView(frame: .zero, content: content, pageIndex: pageIndex, entryIndex: entryIndex)
+    private func makeTile(content: AppTileView.Content, pageIndex: Int, entryIndex: Int, iconSize: CGFloat) -> AppTileView {
+        let tile = AppTileView(frame: .zero, content: content, pageIndex: pageIndex, entryIndex: entryIndex, iconSize: iconSize)
         tile.onActivate = { [weak self] t in
             self?.activateTile(t)
         }
@@ -213,34 +244,10 @@ final class PaginatedGridView: NSView {
         return tile
     }
 
-    private func gridMetrics() -> (originX: CGFloat, originY: CGFloat, cellW: CGFloat, cellH: CGFloat) {
-        let w = bounds.width
-        let h = bounds.height
-        let horizontalInset = max(60, w * 0.10)
-        let topInset: CGFloat = 24
-        let bottomInset: CGFloat = 24
-        let usableW = max(200, w - horizontalInset * 2)
-        let usableH = max(200, h - topInset - bottomInset)
-
-        let cellW = usableW / CGFloat(columns)
-        let cellH = usableH / CGFloat(rows)
-        return (horizontalInset, h - topInset, cellW, cellH)
-    }
-
-    private func frameForSlot(index: Int) -> NSRect {
-        let m = gridMetrics()
-        let col = index % columns
-        let row = index / columns
-        let tileW = min(136, m.cellW - 8)
-        let tileH = min(124, m.cellH - 4)
-        let x = m.originX + CGFloat(col) * m.cellW + (m.cellW - tileW) * 0.5
-        let y = m.originY - CGFloat(row + 1) * m.cellH + (m.cellH - tileH) * 0.5
-        return NSRect(x: x, y: y, width: tileW, height: tileH)
-    }
-
     private func layoutPageViews(animated: Bool) {
         let w = bounds.width
         let h = bounds.height
+        let m = gridMetrics()
 
         for (pIdx, pageView) in pageViews.enumerated() {
             let xOffset = CGFloat(pIdx - currentPage) * w + swipeOffsetX
@@ -256,7 +263,7 @@ final class PaginatedGridView: NSView {
             }
 
             for (eIdx, subview) in pageView.subviews.enumerated() {
-                subview.frame = frameForSlot(index: eIdx)
+                subview.frame = frameForSlot(index: eIdx, metrics: m)
             }
         }
     }
@@ -369,7 +376,7 @@ final class PaginatedGridView: NSView {
             if !isSwiping { isSwiping = true }
             var proposed = swipeOffsetX + deltaX
             if (currentPage == 0 && proposed > 0) || (currentPage == totalPages - 1 && proposed < 0) {
-                proposed = swipeOffsetX + deltaX * 0.28 // rubber-band edge resistance
+                proposed = swipeOffsetX + deltaX * 0.28
             }
             swipeOffsetX = proposed
             layoutPageViews(animated: false)
@@ -378,7 +385,6 @@ final class PaginatedGridView: NSView {
             finishSwipe(velocityHint: deltaX)
 
         default:
-            // Discrete mouse wheel horizontal scroll
             if event.phase == [] && event.momentumPhase == [] && abs(event.scrollingDeltaX) > 2 {
                 if event.scrollingDeltaX < -2 && currentPage < totalPages - 1 {
                     goToPage(currentPage + 1)
@@ -414,7 +420,7 @@ final class PaginatedGridView: NSView {
             ghost.image = snap
             ghost.alphaValue = 0.92
             ghost.wantsLayer = true
-            ghost.layer?.transform = CATransform3DMakeScale(1.08, 1.08, 1.0)
+            ghost.layer?.transform = CATransform3DMakeScale(1.06, 1.06, 1.0)
             addSubview(ghost)
             dragGhostView = ghost
         }
@@ -425,7 +431,6 @@ final class PaginatedGridView: NSView {
         let pt = convert(event.locationInWindow, from: nil)
         ghost.frame.origin = NSPoint(x: pt.x - dragOffsetInTile.x, y: pt.y - dragOffsetInTile.y)
 
-        // Edge page turn
         let edgeWidth: CGFloat = 56
         var edgeDir = 0
         if pt.x < edgeWidth && currentPage > 0 {
@@ -447,14 +452,13 @@ final class PaginatedGridView: NSView {
             }
         }
 
-        // Folder creation highlight if dragging an app over another tile center
         highlightedTargetTile?.isDropTargetHighlighted = false
         highlightedTargetTile = nil
 
         if let source = draggedTile, case .app = source.content {
             for candidate in tiles(onPage: currentPage) where candidate !== source {
                 let centerInSelf = convert(NSPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), from: candidate)
-                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 34 {
+                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 42 {
                     candidate.isDropTargetHighlighted = true
                     highlightedTargetTile = candidate
                     break
@@ -491,7 +495,6 @@ final class PaginatedGridView: NSView {
             return
         }
 
-        // Compute nearest slot index on currentPage
         let m = gridMetrics()
         let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
         let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))

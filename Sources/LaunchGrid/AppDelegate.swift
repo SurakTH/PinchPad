@@ -18,9 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
 
-        refreshCatalog(prewarmIcons: true)
-        scanner.startWatching(includePlayCover: settings.includePlayCover) { [weak self] in
-            self?.refreshCatalog(prewarmIcons: true)
+        refreshCatalog()
+        scanner.startWatching(
+            scanHomeContainers: settings.scanHomeContainers,
+            customFolders: settings.customFolders
+        ) { [weak self] in
+            self?.refreshCatalog()
         }
 
         setupMenuBar()
@@ -115,13 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func refreshCatalog(prewarmIcons: Bool) {
-        apps = scanner.scan(includePlayCover: settings.includePlayCover)
+    private func refreshCatalog() {
+        apps = scanner.scan(
+            scanHomeContainers: settings.scanHomeContainers,
+            customFolders: settings.customFolders
+        )
         layoutStore.reconcile(with: apps, pageCapacity: settings.pageCapacity)
         overlayController?.updateCatalog(apps)
-        if prewarmIcons {
-            IconCache.shared.prewarmDiskCache(for: apps)
-        }
     }
 
     func toggleOverlay() {
@@ -141,11 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             IconCache.shared.purgeMemoryCache()
         }
         controller.onHideApp = { [weak self] _ in
-            guard let self else { return }
-            self.refreshCatalog(prewarmIcons: false)
+            self?.refreshCatalog()
         }
         controller.onRefreshRequested = { [weak self] in
-            self?.refreshCatalog(prewarmIcons: false)
+            self?.refreshCatalog()
         }
         overlayController = controller
         controller.showOverlay()
@@ -166,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func menuRefreshTapped() {
-        refreshCatalog(prewarmIcons: true)
+        refreshCatalog()
     }
 
     @objc private func menuToggleLogin() {
@@ -190,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ctrl.onSettingsChanged = { [weak self] updated in
             guard let self else { return }
             let gridChanged = (updated.columns != self.settings.columns || updated.rows != self.settings.rows)
-            let playCoverChanged = (updated.includePlayCover != self.settings.includePlayCover)
+            let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
             let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
             let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
 
@@ -200,11 +202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if gridChanged {
                 self.layoutStore.reflow(pageCapacity: updated.pageCapacity)
             }
-            if playCoverChanged {
-                self.scanner.startWatching(includePlayCover: updated.includePlayCover) { [weak self] in
-                    self?.refreshCatalog(prewarmIcons: true)
+            if sourcesChanged {
+                self.scanner.startWatching(
+                    scanHomeContainers: updated.scanHomeContainers,
+                    customFolders: updated.customFolders
+                ) { [weak self] in
+                    self?.refreshCatalog()
                 }
-                self.refreshCatalog(prewarmIcons: true)
+                self.refreshCatalog()
             } else if gridChanged {
                 self.overlayController?.updateCatalog(self.apps)
             }
@@ -227,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ctrl.onUnhideApp = { [weak self] appID in
             guard let self else { return }
             self.layoutStore.unhideApp(appID: appID, pageCapacity: self.settings.pageCapacity)
-            self.refreshCatalog(prewarmIcons: false)
+            self.refreshCatalog()
         }
 
         ctrl.onResetLayout = { [weak self] in

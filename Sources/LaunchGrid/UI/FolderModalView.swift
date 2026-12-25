@@ -32,17 +32,19 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
 
     private func setup() {
         wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
 
         dimView.wantsLayer = true
-        dimView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        dimView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.38).cgColor
         dimView.frame = bounds
         dimView.autoresizingMask = [.width, .height]
         addSubview(dimView)
 
-        let panelW = min(680, max(440, bounds.width * 0.56))
+        let panelW = min(760, max(500, bounds.width * 0.60))
         let cols = 5
         let rowsCount = max(2, (apps.count + cols - 1) / cols)
-        let panelH = min(bounds.height * 0.65, CGFloat(min(rowsCount, 4)) * 124 + 44)
+        let cellH: CGFloat = 136
+        let panelH = min(bounds.height * 0.68, CGFloat(min(rowsCount, 4)) * cellH + 44)
 
         titleField.stringValue = folder.name
         titleField.isBordered = false
@@ -52,6 +54,11 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         titleField.textColor = .white
         titleField.focusRingType = .none
         titleField.delegate = self
+        let titleShadow = NSShadow()
+        titleShadow.shadowColor = NSColor.black.withAlphaComponent(0.55)
+        titleShadow.shadowOffset = NSSize(width: 0, height: -1)
+        titleShadow.shadowBlurRadius = 4
+        titleField.shadow = titleShadow
         titleField.frame = NSRect(
             x: (bounds.width - panelW) * 0.5,
             y: (bounds.height + panelH) * 0.5 + 16,
@@ -64,20 +71,21 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         let padX: CGFloat = 24
         let padY: CGFloat = 22
         let cellW = (panelW - padX * 2) / CGFloat(cols)
-        let cellH: CGFloat = 120
+        let modalIconSize: CGFloat = 88
 
         for (idx, app) in apps.enumerated() {
             let col = idx % cols
             let row = idx / cols
-            let tileW = min(116, cellW - 4)
-            let tileH: CGFloat = 114
+            let tileW = min(132, cellW - 4)
+            let tileH: CGFloat = 128
             let x = padX + CGFloat(col) * cellW + (cellW - tileW) * 0.5
             let y = panelH - padY - CGFloat(row + 1) * cellH + (cellH - tileH) * 0.5
             let tile = AppTileView(
                 frame: NSRect(x: x, y: y, width: tileW, height: tileH),
                 content: .app(app),
                 pageIndex: 0,
-                entryIndex: idx
+                entryIndex: idx,
+                iconSize: modalIconSize
             )
             tile.onActivate = { [weak self] _ in
                 self?.onLaunchApp?(app)
@@ -97,10 +105,11 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         glassPanel = GlassFactory.makeGlassView(
             style: .regular,
             cornerRadius: 32,
-            tint: NSColor.white.withAlphaComponent(0.08),
+            tint: NSColor.white.withAlphaComponent(0.10),
             interactive: false,
             content: innerGrid
         )
+        glassPanel.appearance = NSAppearance(named: .darkAqua)
         glassPanel.frame = NSRect(
             x: (bounds.width - panelW) * 0.5,
             y: (bounds.height - panelH) * 0.5,
@@ -166,8 +175,6 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
             onClose?()
         }
     }
-
-    // MARK: - Drag App Out of Folder
 
     private func beginDragOut(app: AppItem, tile: AppTileView, event: NSEvent) {
         draggedApp = app

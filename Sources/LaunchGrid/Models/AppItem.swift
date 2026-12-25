@@ -6,6 +6,5 @@ struct AppItem: Codable, Hashable {
     let path: String
     let bundleID: String?
     let isUtility: Bool
-    let isPlayCover: Bool
     let mtime: TimeInterval
 }
