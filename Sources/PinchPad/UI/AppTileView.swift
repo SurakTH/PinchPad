@@ -92,7 +92,7 @@ final class AppTileView: NSView {
     var isDropTargetHighlighted: Bool = false {
         didSet {
             dropHighlightRing.isHidden = !isDropTargetHighlighted
-            animateScale(isDropTargetHighlighted ? 1.07 : 1.0)
+            animateScale(isDropTargetHighlighted ? 1.08 : 1.0)
         }
     }
 
@@ -250,16 +250,23 @@ final class AppTileView: NSView {
 
     private func animateScale(_ scale: CGFloat) {
         guard let layer = iconContainer.layer else { return }
-        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        layer.position = CGPoint(x: iconContainer.frame.midX, y: iconContainer.frame.midY)
-        let spring = CASpringAnimation(keyPath: "transform.scale")
-        spring.fromValue = layer.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
-        spring.toValue = scale
+        let cx = iconContainer.bounds.midX
+        let cy = iconContainer.bounds.midY
+        var targetTransform = CATransform3DIdentity
+        if abs(scale - 1.0) > 0.0001 {
+            targetTransform = CATransform3DTranslate(targetTransform, cx, cy, 0)
+            targetTransform = CATransform3DScale(targetTransform, scale, scale, 1.0)
+            targetTransform = CATransform3DTranslate(targetTransform, -cx, -cy, 0)
+        }
+        let currentTransform = layer.presentation()?.transform ?? layer.transform
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: currentTransform)
+        spring.toValue = NSValue(caTransform3D: targetTransform)
         spring.damping = 18
         spring.stiffness = 320
         spring.mass = 0.8
         spring.duration = spring.settlingDuration
-        layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
+        layer.transform = targetTransform
         layer.add(spring, forKey: "hoverScale")
     }
 

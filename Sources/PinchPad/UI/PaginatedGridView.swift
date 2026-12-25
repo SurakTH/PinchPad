@@ -42,8 +42,8 @@ final class PaginatedGridView: NSView {
     private var dragSourceIndex: Int = 0
     private var previewSlot: Int = 0
 
-    private var dwellCandidate: AppTileView?
-    private var folderDwellTimer: Timer?
+    private var reorderDwellTimer: Timer?
+    private var pendingReorderSlot: Int?
     private var pendingFolderTarget: AppTileView?
 
     private var edgeTurnTimer: Timer?
@@ -66,7 +66,7 @@ final class PaginatedGridView: NSView {
 
     deinit {
         edgeTurnTimer?.invalidate()
-        folderDwellTimer?.invalidate()
+        reorderDwellTimer?.invalidate()
     }
 
     private func setup() {
@@ -511,7 +511,9 @@ final class PaginatedGridView: NSView {
         dragSourceIndex = tile.entryIndex
         previewSlot = tile.entryIndex
         pendingFolderTarget = nil
-        dwellCandidate = nil
+        pendingReorderSlot = nil
+        reorderDwellTimer?.invalidate()
+        reorderDwellTimer = nil
 
         let locInView = convert(event.locationInWindow, from: nil)
         let tileOriginInSelf = convert(tile.frame.origin, from: tile.superview)
@@ -574,56 +576,80 @@ final class PaginatedGridView: NSView {
                     self.goToPage(self.currentPage + edgeDir, animated: true)
                     let pageCount = self.tiles(onPage: self.currentPage).count
                     self.previewSlot = (self.currentPage == self.dragSourcePage) ? self.dragSourceIndex : pageCount
+                    self.reorderDwellTimer?.invalidate()
+                    self.reorderDwellTimer = nil
+                    self.pendingReorderSlot = nil
+                    self.pendingFolderTarget?.isDropTargetHighlighted = false
+                    self.pendingFolderTarget = nil
                     self.lastEdgeDirection = 0
                 }
             }
         }
 
-        // Check Center Folder Zone first: freeze live reordering so target tile never runs away!
+        // Step A — Immediate Ghost-Overlap Folder Hit-Test (anti-dodge)
         let m = gridMetrics()
-        let folderZoneRadius = max(38, m.iconSize * 0.42)
-        var hoveredCenterTile: AppTileView?
+        let folderHitRadius = max(44, m.iconSize * 0.56)
+        var hoveredTile: AppTileView?
         if let source = draggedTile, case .app = source.content {
+            let ghostIconCenter = NSPoint(
+                x: ghost.frame.minX + source.iconCenterPoint.x,
+                y: ghost.frame.minY + source.iconCenterPoint.y
+            )
+            var bestDist = folderHitRadius
             for candidate in tiles(onPage: currentPage) where candidate !== source {
                 let centerInSelf = convert(candidate.iconCenterPoint, from: candidate)
-                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < folderZoneRadius {
-                    hoveredCenterTile = candidate
-                    break
+                let distCursor = hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y)
+                let distGhost = hypot(ghostIconCenter.x - centerInSelf.x, ghostIconCenter.y - centerInSelf.y)
+                let d = min(distCursor, distGhost)
+                if d < bestDist {
+                    bestDist = d
+                    hoveredTile = candidate
                 }
             }
         }
 
-        if let hovered = hoveredCenterTile {
-            if dwellCandidate !== hovered {
-                folderDwellTimer?.invalidate()
+        if let hovered = hoveredTile {
+            reorderDwellTimer?.invalidate()
+            reorderDwellTimer = nil
+            pendingReorderSlot = nil
+            if pendingFolderTarget !== hovered {
                 pendingFolderTarget?.isDropTargetHighlighted = false
-                pendingFolderTarget = nil
-                dwellCandidate = hovered
-                folderDwellTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
-                    guard let self, self.dwellCandidate === hovered else { return }
-                    self.pendingFolderTarget = hovered
-                    hovered.isDropTargetHighlighted = true
-                }
+                pendingFolderTarget = hovered
+                hovered.isDropTargetHighlighted = true
             }
             return
-        } else {
-            folderDwellTimer?.invalidate()
-            folderDwellTimer = nil
-            dwellCandidate = nil
-            pendingFolderTarget?.isDropTargetHighlighted = false
+        } else if let prev = pendingFolderTarget {
+            prev.isDropTargetHighlighted = false
             pendingFolderTarget = nil
         }
 
-        // Live reordering preview: only when cursor is in the Reorder Zone between tiles
+        // Step B — Anti-Dodge Reorder Dwell (0.18s)
         let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
         let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))
         let pageTiles = tiles(onPage: currentPage)
         let nonDraggedCount = pageTiles.filter { $0 !== draggedTile }.count
         let targetSlot = max(0, min(row * columns + col, nonDraggedCount))
 
-        if targetSlot != previewSlot {
-            previewSlot = targetSlot
-            animateLivePreview(onPage: currentPage, emptySlot: targetSlot)
+        if targetSlot == previewSlot {
+            reorderDwellTimer?.invalidate()
+            reorderDwellTimer = nil
+            pendingReorderSlot = nil
+        } else if pendingReorderSlot != targetSlot {
+            reorderDwellTimer?.invalidate()
+            pendingReorderSlot = targetSlot
+            let isEmptyTrailingSlot = (targetSlot >= nonDraggedCount)
+            if isEmptyTrailingSlot {
+                previewSlot = targetSlot
+                pendingReorderSlot = nil
+                animateLivePreview(onPage: currentPage, emptySlot: targetSlot)
+            } else {
+                reorderDwellTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
+                    guard let self, self.pendingFolderTarget == nil, self.pendingReorderSlot == targetSlot else { return }
+                    self.previewSlot = targetSlot
+                    self.pendingReorderSlot = nil
+                    self.animateLivePreview(onPage: self.currentPage, emptySlot: targetSlot)
+                }
+            }
         }
     }
 
@@ -647,23 +673,18 @@ final class PaginatedGridView: NSView {
     private func endDrag(event: NSEvent) {
         edgeTurnTimer?.invalidate()
         edgeTurnTimer = nil
-        folderDwellTimer?.invalidate()
-        folderDwellTimer = nil
+        reorderDwellTimer?.invalidate()
+        reorderDwellTimer = nil
         lastEdgeDirection = 0
 
         leftEdgeChevron.alphaValue = 0
         rightEdgeChevron.alphaValue = 0
 
-        let folderTarget = pendingFolderTarget ?? {
-            guard let candidate = dwellCandidate else { return nil }
-            let pt = convert(event.locationInWindow, from: nil)
-            let centerInSelf = convert(candidate.iconCenterPoint, from: candidate)
-            let m = gridMetrics()
-            return (hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < m.iconSize * 0.34) ? candidate : nil
-        }()
+        let folderTarget = pendingFolderTarget
+        let dropSlot = pendingReorderSlot ?? previewSlot
         pendingFolderTarget?.isDropTargetHighlighted = false
         pendingFolderTarget = nil
-        dwellCandidate = nil
+        pendingReorderSlot = nil
 
         dragGhostView?.removeFromSuperview()
         dragGhostView = nil
@@ -688,7 +709,7 @@ final class PaginatedGridView: NSView {
             fromPage: dragSourcePage,
             fromIndex: dragSourceIndex,
             toPage: currentPage,
-            toIndex: previewSlot,
+            toIndex: dropSlot,
             pageCapacity: columns * rows
         )
         onLayoutMutated?()
