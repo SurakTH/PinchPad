@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        CustomIconManager.applySavedIconIfNeeded()
 
         refreshCatalog()
         scanner.startWatching(

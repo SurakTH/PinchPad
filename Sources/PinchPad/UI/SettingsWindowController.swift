@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onSettingsChanged: ((AppSettings) -> Void)?
@@ -17,6 +18,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rowsStepper = NSStepper()
     private let iconSizeLabel = NSTextField(labelWithString: "")
     private let iconSizeSlider = NSSlider(value: 1.0, minValue: 0.85, maxValue: 1.20, target: nil, action: nil)
+    private let dockIconPreview = NSImageView()
+    private let resetDockIconButton = NSButton(title: "Reset to Default", target: nil, action: nil)
     private let sortPopup = NSPopUpButton()
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
     private let closeGesturePopup = NSPopUpButton()
@@ -31,7 +34,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hiddenApps = hiddenApps
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 680),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -107,6 +110,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         iconSizeRow.addArrangedSubview(iconSizeLabel)
         iconSizeRow.addArrangedSubview(iconSizeSlider)
         root.addArrangedSubview(iconSizeRow)
+
+        let dockIconRow = NSStackView()
+        dockIconRow.orientation = .horizontal
+        dockIconRow.alignment = .centerY
+        dockIconRow.spacing = 10
+        let dockIconLabel = NSTextField(labelWithString: "Dock Icon:")
+        dockIconLabel.font = .systemFont(ofSize: 12)
+        dockIconPreview.imageScaling = .scaleProportionallyUpOrDown
+        dockIconPreview.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            dockIconPreview.widthAnchor.constraint(equalToConstant: 28),
+            dockIconPreview.heightAnchor.constraint(equalToConstant: 28)
+        ])
+        let chooseDockIconBtn = NSButton(title: "Choose Custom Icon…", target: self, action: #selector(chooseDockIconTapped))
+        resetDockIconButton.target = self
+        resetDockIconButton.action = #selector(resetDockIconTapped)
+        refreshDockIconPreview()
+        dockIconRow.addArrangedSubview(dockIconLabel)
+        dockIconRow.addArrangedSubview(dockIconPreview)
+        dockIconRow.addArrangedSubview(chooseDockIconBtn)
+        dockIconRow.addArrangedSubview(resetDockIconButton)
+        root.addArrangedSubview(dockIconRow)
 
         root.addArrangedSubview(makeSeparator())
 
@@ -294,6 +319,37 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             row.addArrangedSubview(removeBtn)
             customFoldersStack.addArrangedSubview(row)
         }
+    }
+
+    private func refreshDockIconPreview() {
+        dockIconPreview.image = NSApp.applicationIconImage
+        resetDockIconButton.isEnabled = CustomIconManager.hasCustomIcon
+    }
+
+    @objc private func chooseDockIconTapped() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [
+            .png,
+            .icns,
+            .jpeg,
+            .heic,
+            .tiff,
+            UTType(filenameExtension: "webp")
+        ].compactMap { $0 }
+        panel.prompt = "Use Icon"
+        if panel.runModal() == .OK, let url = panel.url {
+            if CustomIconManager.installCustomIcon(from: url) {
+                refreshDockIconPreview()
+            }
+        }
+    }
+
+    @objc private func resetDockIconTapped() {
+        CustomIconManager.resetToDefaultIcon()
+        refreshDockIconPreview()
     }
 
     @objc private func gridChanged() {

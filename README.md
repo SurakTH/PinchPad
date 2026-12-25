@@ -16,7 +16,7 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
 - **Real-Time macOS 15 Pinch & Spread Animation**: Pinch in with 4 fingers to smoothly zoom and fade PinchPad in 1:1 with your fingers. Choose in Settings whether to close by spreading 4 fingers or pinching 4 fingers again (to avoid triggering macOS's built-in Show Desktop gesture).
 - **Remembers Your Last Page**: Automatically reopens to the exact page you were viewing before closing.
 - **Ultra-Low Memory Footprint (8 GB RAM Friendly)**: Keeps only lightweight app metadata in memory while idle (~20 MB). The overlay window, GPU layers, and icon thumbnails are allocated on demand and freed immediately upon closing.
-- **Dock & Menu Bar Integration**: Click the Dock icon to toggle PinchPad, or use the Menu Bar icon to inspect live `phys_footprint` memory usage, toggle Launch at Login, or open Settings.
+- **Dock & Menu Bar Integration**: Click the Dock icon to toggle PinchPad, or use the Menu Bar icon to inspect live `phys_footprint` memory usage, toggle Launch at Login, or open Settings (including **Custom Dock Icon** support).
 - **Full Grid & Folder Management**:
   - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination.
   - Type-anywhere instant fuzzy search (searches apps both inside and outside folders).
