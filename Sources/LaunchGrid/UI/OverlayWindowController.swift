@@ -68,6 +68,43 @@ final class OverlayWindowController: NSWindowController {
         }
     }
 
+    static func isSystemDockVisible(on screen: NSScreen) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return (screen.visibleFrame.minY - screen.frame.minY) >= 10
+        }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let qzMinX = screen.frame.minX
+        let qzMaxX = screen.frame.maxX
+        let qzBottom = primaryHeight - screen.frame.minY
+
+        var hasVisibleDockBar = false
+        var hasFullScreenApp = false
+
+        for info in list {
+            let owner = info[kCGWindowOwnerName as String] as? String ?? ""
+            let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
+                continue
+            }
+
+            let intersectsX = (rect.maxX > qzMinX) && (rect.minX < qzMaxX)
+            guard intersectsX else { continue }
+
+            if owner == "Dock" && layer == 20 {
+                if rect.width > 40 && rect.height >= 20 && rect.height <= 200 &&
+                   rect.minY < qzBottom - 16 && rect.maxY <= qzBottom + 8 {
+                    hasVisibleDockBar = true
+                }
+            } else if layer == 0 && !["Dock", "Window Server", "Wallpaper", "LaunchGrid"].contains(owner) {
+                if rect.width >= screen.frame.width - 2 && rect.height >= screen.frame.height - 2 {
+                    hasFullScreenApp = true
+                }
+            }
+        }
+        return hasVisibleDockBar && !hasFullScreenApp
+    }
+
     private static func screenUnderMouse() -> NSScreen {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
@@ -158,8 +195,8 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
+        let needsMirrorDock = !Self.isSystemDockVisible(on: screen)
         let systemDockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
-        let needsMirrorDock = (systemDockHeight < 10)
 
         var constraints: [NSLayoutConstraint] = [
             backdropView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
@@ -169,8 +206,8 @@ final class OverlayWindowController: NSWindowController {
 
             searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: 20),
             searchBar.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
-            searchBar.widthAnchor.constraint(equalToConstant: 246),
-            searchBar.heightAnchor.constraint(equalToConstant: 30),
+            searchBar.widthAnchor.constraint(equalToConstant: 260),
+            searchBar.heightAnchor.constraint(equalToConstant: 34),
 
             pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
             pageDots.heightAnchor.constraint(equalToConstant: 14),
@@ -254,6 +291,7 @@ final class OverlayWindowController: NSWindowController {
         if commitOpen {
             currentVisibility = 1.0
             panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(nil)
             NSApp.activate(ignoringOtherApps: true)
 
             if let layer = gridView.layer {
@@ -295,6 +333,7 @@ final class OverlayWindowController: NSWindowController {
 
         rootContainer.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
 
         if let layer = gridView.layer {

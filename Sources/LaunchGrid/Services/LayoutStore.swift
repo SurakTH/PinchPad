@@ -1,6 +1,13 @@
 import Foundation
 
 final class LayoutStore {
+    enum SortOption: String, CaseIterable {
+        case nameAscending = "Name (A → Z)"
+        case nameDescending = "Name (Z → A)"
+        case appleFirst = "Apple Apps First (A → Z)"
+        case recentlyUpdated = "Recently Installed / Updated"
+    }
+
     private(set) var state: LayoutState
 
     static var fileURL: URL {
@@ -121,6 +128,179 @@ final class LayoutStore {
         return LayoutState(pages: pages, hiddenAppIDs: hiddenAppIDs)
     }
 
+    // MARK: - Sort & Auto-Organize
+
+    func sortLayout(by option: SortOption, apps: [AppItem], pageCapacity: Int) {
+        let appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+
+        func compareAppIDs(_ lhsID: String, _ rhsID: String) -> Bool {
+            let lhs = appMap[lhsID]
+            let rhs = appMap[rhsID]
+            let lName = lhs?.name ?? lhsID
+            let rName = rhs?.name ?? rhsID
+            switch option {
+            case .nameAscending:
+                return lName.localizedCaseInsensitiveCompare(rName) == .orderedAscending
+            case .nameDescending:
+                return lName.localizedCaseInsensitiveCompare(rName) == .orderedDescending
+            case .appleFirst:
+                let lApple = lhs?.bundleID?.hasPrefix("com.apple.") ?? false
+                let rApple = rhs?.bundleID?.hasPrefix("com.apple.") ?? false
+                if lApple != rApple { return lApple }
+                return lName.localizedCaseInsensitiveCompare(rName) == .orderedAscending
+            case .recentlyUpdated:
+                let lTime = lhs?.mtime ?? 0
+                let rTime = rhs?.mtime ?? 0
+                if lTime != rTime { return lTime > rTime }
+                return lName.localizedCaseInsensitiveCompare(rName) == .orderedAscending
+            }
+        }
+
+        var flat = state.pages.flatMap(\.entries).map { entry -> GridEntry in
+            if case .folder(var folder) = entry {
+                folder.appIDs.sort(by: compareAppIDs)
+                return .folder(folder)
+            }
+            return entry
+        }
+
+        func entryName(_ entry: GridEntry) -> String {
+            switch entry {
+            case .app(let id): return appMap[id]?.name ?? id
+            case .folder(let f): return f.name
+            }
+        }
+
+        func entryIsApple(_ entry: GridEntry) -> Bool {
+            switch entry {
+            case .app(let id): return appMap[id]?.bundleID?.hasPrefix("com.apple.") ?? false
+            case .folder: return false
+            }
+        }
+
+        func entryMtime(_ entry: GridEntry) -> TimeInterval {
+            switch entry {
+            case .app(let id): return appMap[id]?.mtime ?? 0
+            case .folder(let f): return f.appIDs.compactMap { appMap[$0]?.mtime }.max() ?? 0
+            }
+        }
+
+        flat.sort { lhs, rhs in
+            switch option {
+            case .nameAscending:
+                return entryName(lhs).localizedCaseInsensitiveCompare(entryName(rhs)) == .orderedAscending
+            case .nameDescending:
+                return entryName(lhs).localizedCaseInsensitiveCompare(entryName(rhs)) == .orderedDescending
+            case .appleFirst:
+                let lApple = entryIsApple(lhs)
+                let rApple = entryIsApple(rhs)
+                if lApple != rApple { return lApple }
+                return entryName(lhs).localizedCaseInsensitiveCompare(entryName(rhs)) == .orderedAscending
+            case .recentlyUpdated:
+                let lTime = entryMtime(lhs)
+                let rTime = entryMtime(rhs)
+                if lTime != rTime { return lTime > rTime }
+                return entryName(lhs).localizedCaseInsensitiveCompare(entryName(rhs)) == .orderedAscending
+            }
+        }
+
+        let cap = max(1, pageCapacity)
+        var newPages: [PageItem] = []
+        var idx = 0
+        while idx < flat.count {
+            let end = min(idx + cap, flat.count)
+            newPages.append(PageItem(entries: Array(flat[idx..<end])))
+            idx = end
+        }
+        if newPages.isEmpty {
+            newPages.append(PageItem(entries: []))
+        }
+        state.pages = newPages
+        save()
+    }
+
+    func autoOrganizeByCategory(apps: [AppItem], pageCapacity: Int) {
+        let visibleApps = apps.filter { !state.hiddenAppIDs.contains($0.id) }
+        var buckets: [String: [AppItem]] = [:]
+        var uncategorized: [AppItem] = []
+
+        for app in visibleApps {
+            if app.isUtility {
+                buckets["Other", default: []].append(app)
+            } else if let folderName = categoryFolderName(for: app.category) {
+                buckets[folderName, default: []].append(app)
+            } else {
+                uncategorized.append(app)
+            }
+        }
+
+        var folders: [FolderItem] = []
+        for (name, items) in buckets {
+            if items.count >= 2 || name == "Other" {
+                let sortedIDs = items
+                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                    .map(\.id)
+                folders.append(FolderItem(id: UUID().uuidString, name: name, appIDs: sortedIDs))
+            } else {
+                uncategorized.append(contentsOf: items)
+            }
+        }
+
+        uncategorized.sort { lhs, rhs in
+            let lApple = lhs.bundleID?.hasPrefix("com.apple.") ?? false
+            let rApple = rhs.bundleID?.hasPrefix("com.apple.") ?? false
+            if lApple != rApple { return lApple }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+
+        folders.sort { lhs, rhs in
+            if lhs.name == "Other" { return false }
+            if rhs.name == "Other" { return true }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+
+        var allEntries: [GridEntry] = uncategorized.map { .app($0.id) }
+        allEntries.append(contentsOf: folders.map { .folder($0) })
+
+        let cap = max(1, pageCapacity)
+        var newPages: [PageItem] = []
+        var idx = 0
+        while idx < allEntries.count {
+            let end = min(idx + cap, allEntries.count)
+            newPages.append(PageItem(entries: Array(allEntries[idx..<end])))
+            idx = end
+        }
+        if newPages.isEmpty {
+            newPages.append(PageItem(entries: []))
+        }
+        state.pages = newPages
+        save()
+    }
+
+    private func categoryFolderName(for rawCategory: String?) -> String? {
+        guard let raw = rawCategory?.lowercased(), !raw.isEmpty else { return nil }
+        if raw.contains("developer-tools") { return "Developer" }
+        if raw.contains("games") { return "Games" }
+        if raw.contains("productivity") || raw.contains("business") || raw.contains("finance") { return "Productivity" }
+        if raw.contains("graphics-design") || raw.contains("photography") || raw.contains("video") || raw.contains("music") || raw.contains("entertainment") {
+            return "Media & Creative"
+        }
+        if raw.contains("social-networking") || raw.contains("communication") || raw.contains("news") { return "Social" }
+        if raw.contains("education") || raw.contains("reference") || raw.contains("books") { return "Education" }
+        return nil
+    }
+
+    // MARK: - Grid Mutations
+
+    @discardableResult
+    func createNewPageIfNeeded() -> Int {
+        if let last = state.pages.last, last.entries.isEmpty {
+            return state.pages.count - 1
+        }
+        state.pages.append(PageItem(entries: []))
+        return state.pages.count - 1
+    }
+
     func moveEntry(fromPage: Int, fromIndex: Int, toPage: Int, toIndex: Int, pageCapacity: Int) {
         guard fromPage >= 0, fromPage < state.pages.count,
               fromIndex >= 0, fromIndex < state.pages[fromPage].entries.count else { return }
@@ -204,9 +384,6 @@ final class LayoutStore {
                     folder.appIDs.removeAll { $0 == appID }
                     if folder.appIDs.isEmpty {
                         state.pages[p].entries.remove(at: e)
-                    } else if folder.appIDs.count == 1 {
-                        // Dissolve single-item folder cleanly back to app tile? Keep or dissolve — keep if user prefers, dissolve if empty.
-                        state.pages[p].entries[e] = .folder(folder)
                     } else {
                         state.pages[p].entries[e] = .folder(folder)
                     }

@@ -15,7 +15,8 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
 - **Full Grid & Folder Management**:
   - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination.
   - Type-anywhere instant fuzzy search (searches apps both inside and outside folders).
-  - Drag & drop to reorder tiles, drag to screen edges to move across pages, drop an app onto another to create folders, rename folders inline, and drag apps out of folders.
+  - Drag & drop with live icon shifting, screen-edge page turning (including creating new pages), 0.32s hover dwell to create/add to folders, inline folder renaming, and dragging apps out of folders.
+  - Built-in **Sort & Organize** tools in Settings (`Name A → Z`, `Name Z → A`, `Apple Apps First`, `Recently Installed / Updated`, and `Auto-Organize into Folders`).
   - Discovers apps across `/Applications`, `/System/Applications`, `/System/Applications/Utilities` (grouped into `"Other"` on first launch), `~/Applications`, `~/Library/Containers/*/Applications`, and user-defined Additional App Folders.
 - **Multi-Monitor Aware**: Automatically opens on the screen where your mouse cursor is located.
 
@@ -48,7 +49,7 @@ To create a distributable `.dmg` installer:
 ## Permissions & Avoiding Double-Trigger on 4-Finger Pinch
 
 1. If macOS restricts multitouch event monitoring on first launch, open **System Settings → Privacy & Security**, grant access to **LaunchGrid** under **Input Monitoring** (and **Accessibility** if prompted), then relaunch `LaunchGrid.app`.
-2. To prevent macOS's built-in `Apps.app` gesture from opening simultaneously with LaunchGrid, open **LaunchGrid Settings** from the Menu Bar and click **Disable macOS Built-in Pinch** (or click **Open Trackpad Settings…** → **More Gestures** and disable Launchpad / Apps manually; log out & back in if needed).
+2. To prevent macOS's built-in `Apps.app` gesture from opening simultaneously with LaunchGrid, open **LaunchGrid Settings** from the Menu Bar and click **Open Trackpad Settings…** → **More Gestures**, then disable the Launchpad / Apps pinch gesture.
 
 ## License
 

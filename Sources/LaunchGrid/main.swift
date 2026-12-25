@@ -23,6 +23,14 @@ if CommandLine.arguments.contains("--dump-catalog") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--check-dock") {
+    for (idx, screen) in NSScreen.screens.enumerated() {
+        let visible = OverlayWindowController.isSystemDockVisible(on: screen)
+        print("Screen \(idx) frame=\(screen.frame) visibleFrame=\(screen.visibleFrame) isSystemDockVisible=\(visible)")
+    }
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

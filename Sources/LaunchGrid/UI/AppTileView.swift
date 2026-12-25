@@ -1,6 +1,48 @@
 import AppKit
 import QuartzCore
 
+private final class FolderMiniGridView: NSView {
+    private var miniViews: [NSImageView] = []
+
+    init(apps: [AppItem]) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        for app in apps.prefix(9) {
+            let miniView = NSImageView()
+            miniView.imageScaling = .scaleProportionallyUpOrDown
+            if let cached = IconCache.shared.cachedMiniIcon(for: app) {
+                miniView.image = cached
+            } else {
+                IconCache.shared.icon(for: app) { img in
+                    miniView.image = img
+                }
+            }
+            addSubview(miniView)
+            miniViews.append(miniView)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        let s = min(bounds.width, bounds.height)
+        guard s > 8 else { return }
+        let pad = max(8, floor(s * 0.115))
+        let gap = max(3, floor(s * 0.045))
+        let cellSize = (s - pad * 2 - gap * 2) / 3.0
+        for (idx, miniView) in miniViews.enumerated() {
+            let col = idx % 3
+            let row = idx / 3
+            let x = pad + CGFloat(col) * (cellSize + gap)
+            let y = s - pad - CGFloat(row + 1) * cellSize - CGFloat(row) * gap
+            miniView.frame = NSRect(x: x, y: y, width: cellSize, height: cellSize)
+        }
+    }
+}
+
 final class AppTileView: NSView {
     enum Content {
         case app(AppItem)
@@ -28,7 +70,6 @@ final class AppTileView: NSView {
     private let selectionPill = NSView()
     private let iconContainer = NSView()
     private let iconImageView = NSImageView()
-    private var folderGlassView: NSView?
     private let titleLabel = NSTextField(labelWithString: "")
     private let dropHighlightRing = NSView()
 
@@ -144,45 +185,36 @@ final class AppTileView: NSView {
 
         case .folder(let folder, let apps):
             titleLabel.stringValue = folder.name
-            let miniGrid = NSView(frame: NSRect(x: 0, y: 0, width: iconSize, height: iconSize))
-            let pad = max(8, floor(iconSize * 0.115))
-            let gap = max(3, floor(iconSize * 0.045))
-            let cellSize = (iconSize - pad * 2 - gap * 2) / 3.0
-            for (idx, app) in apps.prefix(9).enumerated() {
-                let col = idx % 3
-                let row = idx / 3
-                let x = pad + CGFloat(col) * (cellSize + gap)
-                let y = iconSize - pad - CGFloat(row + 1) * cellSize - CGFloat(row) * gap
-                let miniView = NSImageView(frame: NSRect(x: x, y: y, width: cellSize, height: cellSize))
-                miniView.imageScaling = .scaleProportionallyUpOrDown
-                if let cached = IconCache.shared.cachedMiniIcon(for: app) {
-                    miniView.image = cached
-                } else {
-                    IconCache.shared.icon(for: app) { img in
-                        miniView.image = img
-                    }
-                }
-                miniGrid.addSubview(miniView)
-            }
-
             let corner = floor(iconSize * 0.225)
-            let glass = GlassFactory.makeGlassView(
-                style: .regular,
-                cornerRadius: corner,
-                tint: NSColor.white.withAlphaComponent(0.12),
-                interactive: true,
-                content: miniGrid
-            )
-            glass.appearance = NSAppearance(named: .darkAqua)
-            glass.translatesAutoresizingMaskIntoConstraints = false
-            iconContainer.addSubview(glass)
+            let squircle = NSVisualEffectView()
+            squircle.appearance = NSAppearance(named: .darkAqua)
+            squircle.material = .hudWindow
+            squircle.blendingMode = .withinWindow
+            squircle.state = .active
+            squircle.wantsLayer = true
+            squircle.layer?.cornerRadius = corner
+            squircle.layer?.masksToBounds = true
+            squircle.layer?.borderWidth = 0.5
+            squircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
+            squircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+            squircle.translatesAutoresizingMaskIntoConstraints = false
+
+            let miniGrid = FolderMiniGridView(apps: apps)
+            miniGrid.translatesAutoresizingMaskIntoConstraints = false
+            squircle.addSubview(miniGrid)
+            iconContainer.addSubview(squircle)
+
             NSLayoutConstraint.activate([
-                glass.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
-                glass.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
-                glass.topAnchor.constraint(equalTo: iconContainer.topAnchor),
-                glass.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor)
+                squircle.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
+                squircle.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
+                squircle.topAnchor.constraint(equalTo: iconContainer.topAnchor),
+                squircle.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor),
+
+                miniGrid.leadingAnchor.constraint(equalTo: squircle.leadingAnchor),
+                miniGrid.trailingAnchor.constraint(equalTo: squircle.trailingAnchor),
+                miniGrid.topAnchor.constraint(equalTo: squircle.topAnchor),
+                miniGrid.bottomAnchor.constraint(equalTo: squircle.bottomAnchor)
             ])
-            folderGlassView = glass
         }
     }
 
@@ -246,7 +278,7 @@ final class AppTileView: NSView {
         )
         if !isDragging && dist > 6 {
             isDragging = true
-            alphaValue = 0.25
+            isHidden = true
             onDragBegan?(self, event)
         } else if isDragging {
             onDragMoved?(event)
@@ -257,7 +289,7 @@ final class AppTileView: NSView {
         animateScale(1.0)
         if isDragging {
             isDragging = false
-            alphaValue = 1.0
+            isHidden = false
             onDragEnded?(event)
         } else if mouseDownEvent != nil {
             let pt = convert(event.locationInWindow, from: nil)

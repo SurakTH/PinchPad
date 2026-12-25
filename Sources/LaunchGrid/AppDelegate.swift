@@ -294,6 +294,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.refreshCatalog()
         }
 
+        ctrl.onSortLayout = { [weak self] option in
+            guard let self else { return }
+            self.layoutStore.sortLayout(by: option, apps: self.apps, pageCapacity: self.settings.pageCapacity)
+            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+        }
+
+        ctrl.onAutoOrganize = { [weak self] in
+            guard let self else { return }
+            self.layoutStore.autoOrganizeByCategory(apps: self.apps, pageCapacity: self.settings.pageCapacity)
+            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
+        }
+
         ctrl.onResetLayout = { [weak self] in
             guard let self else { return }
             self.layoutStore.resetLayout(with: self.apps, pageCapacity: self.settings.pageCapacity)

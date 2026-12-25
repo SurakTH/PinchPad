@@ -20,7 +20,6 @@ final class PaginatedGridView: NSView {
     private var lastBuiltIconSize: CGFloat = 0
 
     private let pagesContainer = NSView()
-    private var glassBatchHost: NSView!
     private var pageViews: [NSView] = []
     private var tileViews: [AppTileView] = []
 
@@ -30,17 +29,26 @@ final class PaginatedGridView: NSView {
 
     // 2-finger swipe state
     private var swipeOffsetX: CGFloat = 0
+    private var lastSwipeDeltaX: CGFloat = 0
     private var isSwiping = false
 
-    // Drag & Drop state
+    // Drag & Drop live reordering state
     private var draggedTile: AppTileView?
     private var dragGhostView: NSImageView?
     private var dragOffsetInTile: NSPoint = .zero
-    private var highlightedTargetTile: AppTileView?
+    private var dragSourcePage: Int = 0
+    private var dragSourceIndex: Int = 0
+    private var previewSlot: Int = 0
+
+    private var dwellCandidate: AppTileView?
+    private var folderDwellTimer: Timer?
+    private var pendingFolderTarget: AppTileView?
+
     private var edgeTurnTimer: Timer?
     private var lastEdgeDirection: Int = 0
+    private let leftEdgeChevron = NSImageView()
+    private let rightEdgeChevron = NSImageView()
 
-    // Background click
     private var bgMouseDownPoint: NSPoint?
 
     init(frame: NSRect, layoutStore: LayoutStore) {
@@ -59,11 +67,22 @@ final class PaginatedGridView: NSView {
         pagesContainer.wantsLayer = true
         pagesContainer.frame = bounds
         pagesContainer.autoresizingMask = [.width, .height]
+        addSubview(pagesContainer)
 
-        glassBatchHost = GlassFactory.makeGlassContainer(spacing: 18, content: pagesContainer)
-        glassBatchHost.frame = bounds
-        glassBatchHost.autoresizingMask = [.width, .height]
-        addSubview(glassBatchHost)
+        setupEdgeChevron(leftEdgeChevron, symbolName: "chevron.left.circle.fill")
+        setupEdgeChevron(rightEdgeChevron, symbolName: "chevron.right.circle.fill")
+        addSubview(leftEdgeChevron)
+        addSubview(rightEdgeChevron)
+    }
+
+    private func setupEdgeChevron(_ view: NSImageView, symbolName: String) {
+        if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 28, weight: .regular)
+            view.image = sym.withSymbolConfiguration(cfg)
+        }
+        view.contentTintColor = NSColor.white.withAlphaComponent(0.82)
+        view.alphaValue = 0
+        view.wantsLayer = true
     }
 
     func reload(apps: [AppItem], columns: Int, rows: Int, iconScale: CGFloat, searchQuery: String) {
@@ -138,15 +157,20 @@ final class PaginatedGridView: NSView {
 
     override func layout() {
         super.layout()
-        glassBatchHost.frame = bounds
+        pagesContainer.frame = bounds
+        leftEdgeChevron.frame = NSRect(x: 16, y: (bounds.height - 34) * 0.5, width: 34, height: 34)
+        rightEdgeChevron.frame = NSRect(x: bounds.width - 50, y: (bounds.height - 34) * 0.5, width: 34, height: 34)
+
         if bounds.width > 100 && bounds.height > 100 && !lastApps.isEmpty {
             let m = gridMetrics()
-            if abs(m.iconSize - lastBuiltIconSize) >= 2 {
+            if abs(m.iconSize - lastBuiltIconSize) >= 2 && draggedTile == nil {
                 rebuildPages()
                 return
             }
         }
-        layoutPageViews(animated: false)
+        if draggedTile == nil {
+            layoutPageViews(animated: false)
+        }
     }
 
     private func computeIconSize(cellW: CGFloat, cellH: CGFloat) -> CGFloat {
@@ -270,7 +294,7 @@ final class PaginatedGridView: NSView {
             let targetFrame = NSRect(x: xOffset, y: 0, width: w, height: h)
             if animated {
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.34
+                    ctx.duration = 0.30
                     ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                     pageView.animator().frame = targetFrame
                 }
@@ -288,6 +312,7 @@ final class PaginatedGridView: NSView {
         let clamped = max(0, min(page, totalPages - 1))
         currentPage = clamped
         swipeOffsetX = 0
+        lastSwipeDeltaX = 0
         layoutPageViews(animated: animated)
         onPageChanged?(currentPage, totalPages)
     }
@@ -381,15 +406,17 @@ final class PaginatedGridView: NSView {
             return
         }
 
-        let deltaX = event.scrollingDeltaX * (event.hasPreciseScrollingDeltas ? 1.2 : 12.0)
+        let deltaX = event.scrollingDeltaX * (event.hasPreciseScrollingDeltas ? 1.45 : 14.0)
 
         switch event.phase {
         case .began:
             isSwiping = true
             swipeOffsetX = 0
+            lastSwipeDeltaX = 0
 
         case .changed:
             if !isSwiping { isSwiping = true }
+            lastSwipeDeltaX = deltaX
             var proposed = swipeOffsetX + deltaX
             if (currentPage == 0 && proposed > 0) || (currentPage == totalPages - 1 && proposed < 0) {
                 proposed = swipeOffsetX + deltaX * 0.28
@@ -398,7 +425,7 @@ final class PaginatedGridView: NSView {
             layoutPageViews(animated: false)
 
         case .ended, .cancelled:
-            finishSwipe(velocityHint: deltaX)
+            finishSwipe()
 
         default:
             if event.phase == [] && event.momentumPhase == [] && abs(event.scrollingDeltaX) > 2 {
@@ -411,22 +438,28 @@ final class PaginatedGridView: NSView {
         }
     }
 
-    private func finishSwipe(velocityHint: CGFloat) {
+    private func finishSwipe() {
         isSwiping = false
-        let threshold = bounds.width * 0.16
+        let threshold = bounds.width * 0.09
         var targetPage = currentPage
-        if swipeOffsetX < -threshold || (velocityHint < -12 && swipeOffsetX < -20) {
+        if swipeOffsetX < -threshold || (lastSwipeDeltaX < -4.5 && swipeOffsetX < -24) {
             targetPage = min(totalPages - 1, currentPage + 1)
-        } else if swipeOffsetX > threshold || (velocityHint > 12 && swipeOffsetX > 20) {
+        } else if swipeOffsetX > threshold || (lastSwipeDeltaX > 4.5 && swipeOffsetX > 24) {
             targetPage = max(0, currentPage - 1)
         }
         goToPage(targetPage, animated: true)
     }
 
-    // MARK: - Drag & Drop Reordering / Folder Creation
+    // MARK: - Apple-Style Live Reordering Drag & Drop
 
     private func beginDrag(tile: AppTileView, event: NSEvent) {
         draggedTile = tile
+        dragSourcePage = tile.pageIndex
+        dragSourceIndex = tile.entryIndex
+        previewSlot = tile.entryIndex
+        pendingFolderTarget = nil
+        dwellCandidate = nil
+
         let locInView = convert(event.locationInWindow, from: nil)
         let tileOriginInSelf = convert(tile.frame.origin, from: tile.superview)
         dragOffsetInTile = NSPoint(x: locInView.x - tileOriginInSelf.x, y: locInView.y - tileOriginInSelf.y)
@@ -434,9 +467,13 @@ final class PaginatedGridView: NSView {
         if let snap = tile.makeDragSnapshot() {
             let ghost = NSImageView(frame: NSRect(origin: tileOriginInSelf, size: tile.frame.size))
             ghost.image = snap
-            ghost.alphaValue = 0.92
+            ghost.alphaValue = 0.95
             ghost.wantsLayer = true
             ghost.layer?.transform = CATransform3DMakeScale(1.06, 1.06, 1.0)
+            ghost.layer?.shadowColor = NSColor.black.withAlphaComponent(0.45).cgColor
+            ghost.layer?.shadowOffset = CGSize(width: 0, height: -4)
+            ghost.layer?.shadowRadius = 10
+            ghost.layer?.shadowOpacity = 1.0
             addSubview(ghost)
             dragGhostView = ghost
         }
@@ -447,12 +484,22 @@ final class PaginatedGridView: NSView {
         let pt = convert(event.locationInWindow, from: nil)
         ghost.frame.origin = NSPoint(x: pt.x - dragOffsetInTile.x, y: pt.y - dragOffsetInTile.y)
 
+        // Edge page turn & indicator chevrons
         let edgeWidth: CGFloat = 56
         var edgeDir = 0
         if pt.x < edgeWidth && currentPage > 0 {
             edgeDir = -1
-        } else if pt.x > bounds.width - edgeWidth && currentPage < totalPages - 1 {
-            edgeDir = 1
+        } else if pt.x > bounds.width - edgeWidth {
+            let canCreatePage = (currentPage == totalPages - 1) && (tiles(onPage: currentPage).count > 1)
+            if currentPage < totalPages - 1 || canCreatePage {
+                edgeDir = 1
+            }
+        }
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            leftEdgeChevron.animator().alphaValue = (edgeDir == -1) ? 0.9 : 0.0
+            rightEdgeChevron.animator().alphaValue = (edgeDir == 1) ? 0.9 : 0.0
         }
 
         if edgeDir != lastEdgeDirection {
@@ -462,23 +509,85 @@ final class PaginatedGridView: NSView {
             if edgeDir != 0 {
                 edgeTurnTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
                     guard let self else { return }
+                    if edgeDir == 1 && self.currentPage == self.totalPages - 1 {
+                        let newPageIdx = self.layoutStore.createNewPageIfNeeded()
+                        while self.pageViews.count <= newPageIdx {
+                            let pv = NSView(frame: self.bounds)
+                            pv.wantsLayer = true
+                            self.pagesContainer.addSubview(pv)
+                            self.pageViews.append(pv)
+                        }
+                    }
                     self.goToPage(self.currentPage + edgeDir, animated: true)
+                    let pageCount = self.tiles(onPage: self.currentPage).count
+                    self.previewSlot = (self.currentPage == self.dragSourcePage) ? self.dragSourceIndex : pageCount
                     self.lastEdgeDirection = 0
                 }
             }
         }
 
-        highlightedTargetTile?.isDropTargetHighlighted = false
-        highlightedTargetTile = nil
-
+        // Check intentional folder dwell (must hold near center < 28pt for 0.32s)
+        var hoveredCenterTile: AppTileView?
         if let source = draggedTile, case .app = source.content {
             for candidate in tiles(onPage: currentPage) where candidate !== source {
                 let centerInSelf = convert(NSPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), from: candidate)
-                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 44 {
-                    candidate.isDropTargetHighlighted = true
-                    highlightedTargetTile = candidate
+                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 28 {
+                    hoveredCenterTile = candidate
                     break
                 }
+            }
+        }
+
+        if let hovered = hoveredCenterTile {
+            if dwellCandidate !== hovered {
+                folderDwellTimer?.invalidate()
+                pendingFolderTarget?.isDropTargetHighlighted = false
+                pendingFolderTarget = nil
+                dwellCandidate = hovered
+                folderDwellTimer = Timer.scheduledTimer(withTimeInterval: 0.32, repeats: false) { [weak self] _ in
+                    guard let self, self.dwellCandidate === hovered else { return }
+                    self.pendingFolderTarget = hovered
+                    hovered.isDropTargetHighlighted = true
+                }
+            }
+            if pendingFolderTarget != nil {
+                return
+            }
+        } else {
+            folderDwellTimer?.invalidate()
+            folderDwellTimer = nil
+            dwellCandidate = nil
+            pendingFolderTarget?.isDropTargetHighlighted = false
+            pendingFolderTarget = nil
+        }
+
+        // Live reordering preview: slide neighboring tiles aside cleanly
+        let m = gridMetrics()
+        let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
+        let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))
+        let pageTiles = tiles(onPage: currentPage)
+        let nonDraggedCount = pageTiles.filter { $0 !== draggedTile }.count
+        let targetSlot = max(0, min(row * columns + col, nonDraggedCount))
+
+        if targetSlot != previewSlot {
+            previewSlot = targetSlot
+            animateLivePreview(onPage: currentPage, emptySlot: targetSlot)
+        }
+    }
+
+    private func animateLivePreview(onPage page: Int, emptySlot: Int) {
+        let m = gridMetrics()
+        let pageTiles = tiles(onPage: page).filter { $0 !== draggedTile }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.20
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            var slot = 0
+            for tile in pageTiles {
+                if slot == emptySlot {
+                    slot += 1
+                }
+                tile.animator().frame = frameForSlot(index: slot, metrics: m)
+                slot += 1
             }
         }
     }
@@ -486,24 +595,29 @@ final class PaginatedGridView: NSView {
     private func endDrag(event: NSEvent) {
         edgeTurnTimer?.invalidate()
         edgeTurnTimer = nil
+        folderDwellTimer?.invalidate()
+        folderDwellTimer = nil
         lastEdgeDirection = 0
 
-        let pt = convert(event.locationInWindow, from: nil)
-        let source = draggedTile
-        let folderTarget = highlightedTargetTile
+        leftEdgeChevron.alphaValue = 0
+        rightEdgeChevron.alphaValue = 0
 
-        highlightedTargetTile?.isDropTargetHighlighted = false
-        highlightedTargetTile = nil
+        let folderTarget = pendingFolderTarget
+        pendingFolderTarget?.isDropTargetHighlighted = false
+        pendingFolderTarget = nil
+        dwellCandidate = nil
+
         dragGhostView?.removeFromSuperview()
         dragGhostView = nil
-        draggedTile = nil
 
-        guard let source else { return }
+        let source = draggedTile
+        draggedTile = nil
+        guard source != nil else { return }
 
         if let folderTarget {
             layoutStore.combineEntries(
-                sourcePage: source.pageIndex,
-                sourceIndex: source.entryIndex,
+                sourcePage: dragSourcePage,
+                sourceIndex: dragSourceIndex,
                 targetPage: folderTarget.pageIndex,
                 targetIndex: folderTarget.entryIndex
             )
@@ -511,16 +625,15 @@ final class PaginatedGridView: NSView {
             return
         }
 
-        let m = gridMetrics()
-        let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
-        let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))
-        let targetSlot = row * columns + col
+        let targetIndex = (currentPage == dragSourcePage && previewSlot > dragSourceIndex)
+            ? previewSlot + 1
+            : previewSlot
 
         layoutStore.moveEntry(
-            fromPage: source.pageIndex,
-            fromIndex: source.entryIndex,
+            fromPage: dragSourcePage,
+            fromIndex: dragSourceIndex,
             toPage: currentPage,
-            toIndex: targetSlot,
+            toIndex: targetIndex,
             pageCapacity: columns * rows
         )
         onLayoutMutated?()

@@ -118,6 +118,7 @@ final class AppScanner {
         seenIDs.insert(id)
 
         let displayName = resolveDisplayName(bundle: bundle, url: resolvedURL)
+        let category = bundle?.infoDictionary?["LSApplicationCategoryType"] as? String
         let attrs = try? FileManager.default.attributesOfItem(atPath: resolvedPath)
         let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
 
@@ -126,6 +127,7 @@ final class AppScanner {
             name: displayName,
             path: resolvedPath,
             bundleID: bundleID,
+            category: category,
             isUtility: isUtility,
             mtime: mtime
         )

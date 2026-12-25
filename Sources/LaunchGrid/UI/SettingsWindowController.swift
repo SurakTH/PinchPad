@@ -2,6 +2,8 @@ import AppKit
 
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onSettingsChanged: ((AppSettings) -> Void)?
+    var onSortLayout: ((LayoutStore.SortOption) -> Void)?
+    var onAutoOrganize: (() -> Void)?
     var onResetLayout: (() -> Void)?
     var onUnhideApp: ((String) -> Void)?
     var onClosed: (() -> Void)?
@@ -15,9 +17,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rowsStepper = NSStepper()
     private let iconSizeLabel = NSTextField(labelWithString: "")
     private let iconSizeSlider = NSSlider(value: 1.0, minValue: 0.85, maxValue: 1.20, target: nil, action: nil)
+    private let sortPopup = NSPopUpButton()
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
-    private let builtInPinchButton = NSButton(title: "", target: nil, action: nil)
     private let containersCheckbox = NSButton(checkboxWithTitle: "Scan Home container app folders (~/Library/Containers/*/Applications)", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
     private let customFoldersStack = NSStackView()
@@ -28,7 +30,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hiddenApps = hiddenApps
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -52,7 +54,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
-        root.spacing = 14
+        root.spacing = 13
         root.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
         root.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(root)
@@ -107,6 +109,38 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(makeSeparator())
 
+        // Sort & Organize section
+        let sortHeader = NSTextField(labelWithString: "Sort & Organize")
+        sortHeader.font = .systemFont(ofSize: 13, weight: .semibold)
+        root.addArrangedSubview(sortHeader)
+
+        let sortRow = NSStackView()
+        sortRow.orientation = .horizontal
+        sortRow.spacing = 10
+        for opt in LayoutStore.SortOption.allCases {
+            sortPopup.addItem(withTitle: opt.rawValue)
+        }
+        let sortNowBtn = NSButton(title: "Sort Now", target: self, action: #selector(sortNowTapped))
+        sortRow.addArrangedSubview(sortPopup)
+        sortRow.addArrangedSubview(sortNowBtn)
+        root.addArrangedSubview(sortRow)
+
+        let orgRow = NSStackView()
+        orgRow.orientation = .horizontal
+        orgRow.spacing = 10
+        let autoOrgBtn = NSButton(title: "Auto-Organize into Folders", target: self, action: #selector(autoOrganizeTapped))
+        let resetBtn = NSButton(title: "Reset Layout to Default", target: self, action: #selector(resetTapped))
+        orgRow.addArrangedSubview(autoOrgBtn)
+        orgRow.addArrangedSubview(resetBtn)
+        root.addArrangedSubview(orgRow)
+
+        let sortNote = NSTextField(labelWithString: "Sort Now preserves your existing folders and sorts apps inside them as well.")
+        sortNote.font = .systemFont(ofSize: 11)
+        sortNote.textColor = .secondaryLabelColor
+        root.addArrangedSubview(sortNote)
+
+        root.addArrangedSubview(makeSeparator())
+
         // Gesture section
         let gestureHeader = NSTextField(labelWithString: "Trackpad Gesture")
         gestureHeader.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -133,20 +167,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         let gestureButtonsRow = NSStackView()
         gestureButtonsRow.orientation = .horizontal
-        gestureButtonsRow.spacing = 8
-
-        builtInPinchButton.target = self
-        builtInPinchButton.action = #selector(toggleBuiltInPinch)
-        updateBuiltInPinchTitle()
-
+        gestureButtonsRow.spacing = 10
         let trackpadBtn = NSButton(title: "Open Trackpad Settings…", target: self, action: #selector(openTrackpadSettings))
         let permBtn = NSButton(title: "Privacy & Security…", target: self, action: #selector(openPrivacySettings))
-        gestureButtonsRow.addArrangedSubview(builtInPinchButton)
         gestureButtonsRow.addArrangedSubview(trackpadBtn)
         gestureButtonsRow.addArrangedSubview(permBtn)
         root.addArrangedSubview(gestureButtonsRow)
 
-        let tipLabel = NSTextField(wrappingLabelWithString: "Tip: If macOS still opens the built-in Apps view on pinch, click 'Disable macOS Built-in Pinch Gesture' above, or open Trackpad Settings → More Gestures and disable Launchpad / Apps (log out & back in if needed).")
+        let tipLabel = NSTextField(wrappingLabelWithString: "Tip: To prevent macOS's built-in Apps view from opening on 4-finger pinch, open Trackpad Settings → More Gestures and disable Launchpad / Apps.")
         tipLabel.font = .systemFont(ofSize: 11)
         tipLabel.textColor = .secondaryLabelColor
         tipLabel.preferredMaxLayoutWidth = 490
@@ -206,12 +234,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             }
             root.addArrangedSubview(hiddenStack)
         }
-
-        let footer = NSStackView()
-        footer.orientation = .horizontal
-        let resetBtn = NSButton(title: "Reset Layout to Default", target: self, action: #selector(resetTapped))
-        footer.addArrangedSubview(resetBtn)
-        root.addArrangedSubview(footer)
     }
 
     private func makeSeparator() -> NSBox {
@@ -230,14 +252,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func updateIconSizeLabel() {
         let pct = Int(round(iconSizeSlider.doubleValue * 100))
         iconSizeLabel.stringValue = "Icon Size: \(pct)%"
-    }
-
-    private func updateBuiltInPinchTitle() {
-        if SystemGestureManager.isBuiltInPinchDisabled() {
-            builtInPinchButton.title = "Restore macOS Built-in Pinch"
-        } else {
-            builtInPinchButton.title = "Disable macOS Built-in Pinch"
-        }
     }
 
     private func rebuildCustomFoldersList() {
@@ -277,6 +291,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         onSettingsChanged?(settings)
     }
 
+    @objc private func sortNowTapped() {
+        let idx = sortPopup.indexOfSelectedItem
+        let options = LayoutStore.SortOption.allCases
+        guard idx >= 0 && idx < options.count else { return }
+        onSortLayout?(options[idx])
+    }
+
+    @objc private func autoOrganizeTapped() {
+        onAutoOrganize?()
+    }
+
     @objc private func toggleChanged() {
         settings.enableTrackpadPinch = (pinchCheckbox.state == .on)
         settings.scanHomeContainers = (containersCheckbox.state == .on)
@@ -290,14 +315,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         onSettingsChanged?(settings)
     }
 
-    @objc private func toggleBuiltInPinch() {
-        let currentlyDisabled = SystemGestureManager.isBuiltInPinchDisabled()
-        SystemGestureManager.setBuiltInPinchDisabled(!currentlyDisabled)
-        updateBuiltInPinchTitle()
-    }
-
     @objc private func openTrackpadSettings() {
         SystemGestureManager.openTrackpadSettings()
+    }
+
+    @objc private func openPrivacySettings() {
+        SystemGestureManager.openPrivacySettings()
     }
 
     @objc private func addFolderTapped() {
@@ -321,12 +344,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         settings.customFolders.removeAll { $0 == path }
         rebuildCustomFoldersList()
         onSettingsChanged?(settings)
-    }
-
-    @objc private func openPrivacySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     @objc private func unhideTapped(_ sender: NSButton) {

@@ -16,7 +16,11 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         get { textField.stringValue }
         set {
             textField.stringValue = newValue
-            updateSearchAppearance()
+            if newValue.isEmpty {
+                deactivateInputIfEmpty()
+            } else {
+                activateInput(focus: false)
+            }
             onQueryChanged?(newValue)
         }
     }
@@ -34,17 +38,16 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)
 
-        // Centered placeholder ("🔍 Search") matching classic Apple Launchpad
         let centerIcon = NSImageView()
         if let sym = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search") {
             let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
             centerIcon.image = sym.withSymbolConfiguration(cfg)
         }
-        centerIcon.contentTintColor = NSColor.white.withAlphaComponent(0.72)
+        centerIcon.contentTintColor = NSColor.white.withAlphaComponent(0.76)
 
         let centerLabel = NSTextField(labelWithString: "Search")
         centerLabel.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
-        centerLabel.textColor = NSColor.white.withAlphaComponent(0.72)
+        centerLabel.textColor = NSColor.white.withAlphaComponent(0.76)
 
         centeredPlaceholderStack.orientation = .horizontal
         centeredPlaceholderStack.alignment = .centerY
@@ -53,12 +56,11 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         centeredPlaceholderStack.addArrangedSubview(centerLabel)
         centeredPlaceholderStack.translatesAutoresizingMaskIntoConstraints = false
 
-        // Left-aligned icon shown while typing
         if let symbol = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Search") {
             let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
             leftIconView.image = symbol.withSymbolConfiguration(config)
         }
-        leftIconView.contentTintColor = NSColor.white.withAlphaComponent(0.75)
+        leftIconView.contentTintColor = NSColor.white.withAlphaComponent(0.78)
         leftIconView.isHidden = true
         leftIconView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -67,6 +69,7 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         textField.focusRingType = .none
         textField.font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
         textField.textColor = .white
+        textField.isHidden = true
         textField.delegate = self
         textField.translatesAutoresizingMaskIntoConstraints = false
 
@@ -75,16 +78,13 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
             clearButton.image = clearSymbol.withSymbolConfiguration(config)
         }
         clearButton.isBordered = false
-        clearButton.contentTintColor = NSColor.white.withAlphaComponent(0.60)
+        clearButton.contentTintColor = NSColor.white.withAlphaComponent(0.62)
         clearButton.target = self
         clearButton.action = #selector(clearTapped)
         clearButton.isHidden = true
         clearButton.translatesAutoresizingMaskIntoConstraints = false
 
         innerContent.wantsLayer = true
-        innerContent.layer?.borderWidth = 0.5
-        innerContent.layer?.borderColor = NSColor.white.withAlphaComponent(0.26).cgColor
-        innerContent.layer?.cornerRadius = 7
         innerContent.addSubview(centeredPlaceholderStack)
         innerContent.addSubview(leftIconView)
         innerContent.addSubview(textField)
@@ -94,25 +94,25 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
             centeredPlaceholderStack.centerXAnchor.constraint(equalTo: innerContent.centerXAnchor),
             centeredPlaceholderStack.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
 
-            leftIconView.leadingAnchor.constraint(equalTo: innerContent.leadingAnchor, constant: 10),
+            leftIconView.leadingAnchor.constraint(equalTo: innerContent.leadingAnchor, constant: 14),
             leftIconView.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
             leftIconView.widthAnchor.constraint(equalToConstant: 14),
             leftIconView.heightAnchor.constraint(equalToConstant: 14),
 
-            clearButton.trailingAnchor.constraint(equalTo: innerContent.trailingAnchor, constant: -8),
+            clearButton.trailingAnchor.constraint(equalTo: innerContent.trailingAnchor, constant: -10),
             clearButton.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor),
             clearButton.widthAnchor.constraint(equalToConstant: 16),
             clearButton.heightAnchor.constraint(equalToConstant: 16),
 
-            textField.leadingAnchor.constraint(equalTo: leftIconView.trailingAnchor, constant: 6),
+            textField.leadingAnchor.constraint(equalTo: leftIconView.trailingAnchor, constant: 7),
             textField.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -4),
             textField.centerYAnchor.constraint(equalTo: innerContent.centerYAnchor)
         ])
 
         glassHost = GlassFactory.makeGlassView(
-            style: .clear,
-            cornerRadius: 7,
-            tint: NSColor.black.withAlphaComponent(0.18),
+            style: .regular,
+            cornerRadius: 17,
+            tint: NSColor.black.withAlphaComponent(0.16),
             interactive: true,
             content: innerContent
         )
@@ -128,41 +128,60 @@ final class SearchBarView: NSView, NSTextFieldDelegate {
         ])
     }
 
-    func focusAndAppend(_ text: String) {
-        if window?.firstResponder != textField.currentEditor() {
+    override func mouseDown(with event: NSEvent) {
+        activateInput(focus: true)
+    }
+
+    func activateInput(focus: Bool) {
+        centeredPlaceholderStack.isHidden = true
+        leftIconView.isHidden = false
+        textField.isHidden = false
+        clearButton.isHidden = textField.stringValue.isEmpty
+        if focus {
             window?.makeFirstResponder(textField)
         }
+    }
+
+    func deactivateInputIfEmpty() {
+        guard textField.stringValue.isEmpty else { return }
+        centeredPlaceholderStack.isHidden = false
+        leftIconView.isHidden = true
+        textField.isHidden = true
+        clearButton.isHidden = true
+        if window?.firstResponder === textField.currentEditor() {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    func focusAndAppend(_ text: String) {
+        activateInput(focus: true)
         let updated = textField.stringValue + text
         textField.stringValue = updated
         if let editor = textField.currentEditor() {
             editor.selectedRange = NSRange(location: (updated as NSString).length, length: 0)
         }
-        updateSearchAppearance()
+        clearButton.isHidden = updated.isEmpty
         onQueryChanged?(updated)
     }
 
-    func focus() {
-        window?.makeFirstResponder(textField)
-    }
-
     func clear() {
-        query = ""
+        textField.stringValue = ""
+        deactivateInputIfEmpty()
+        onQueryChanged?("")
     }
 
     @objc private func clearTapped() {
         clear()
     }
 
-    private func updateSearchAppearance() {
+    func controlTextDidChange(_ obj: Notification) {
         let isEmpty = textField.stringValue.isEmpty
-        centeredPlaceholderStack.isHidden = !isEmpty
-        leftIconView.isHidden = isEmpty
         clearButton.isHidden = isEmpty
+        onQueryChanged?(textField.stringValue)
     }
 
-    func controlTextDidChange(_ obj: Notification) {
-        updateSearchAppearance()
-        onQueryChanged?(textField.stringValue)
+    func controlTextDidEndEditing(_ obj: Notification) {
+        deactivateInputIfEmpty()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
