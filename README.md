@@ -4,25 +4,42 @@
 
 # PinchPad
 
-A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and **macOS 27**, built with **Pure AppKit**, native **Liquid Glass (`NSGlassEffectView`)**, blurred Desktop wallpaper backdrop, and an **ultra-lean Warm-Idle architecture** ideal for 8 GB RAM Macs.
+A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and **macOS 27**, built with **Pure AppKit**, native **Liquid Glass (`NSGlassEffectView`)**, `Accelerate` (`vImage`) blurred Desktop wallpaper backdrop, and an **ultra-lean 60-second Warm Pool** architecture ideal for 8 GB RAM Apple Silicon Macs.
+
+## Screenshots
+
+| Desktop Overlay (with Dock & Menu Bar) | Full-Screen Space Overlay |
+| :---: | :---: |
+| ![PinchPad Desktop Overlay](docs/img/1.png) | ![PinchPad Full-Screen Space Overlay](docs/img/2.png) |
+
+<p align="center">
+  <img src="docs/img/3.png" width="760" alt="PinchPad Settings and Menu Bar" />
+</p>
 
 ## Features
 
 - **Authentic Apple Launchpad Look & Feel**:
-  - Softly blurred real Desktop wallpaper backdrop (`CoreImage` + dark adaptive scrim) with dark translucent glass controls.
+  - Softly blurred real Desktop wallpaper backdrop using **`Accelerate` (`vImage`)** tent blur + color matrix prewarmed off the main thread (zero `CoreImage` / Metal RAM overhead).
   - Adapts automatically to **all Dock sizes & positions** (Bottom, Left, Right, Auto-Hide) and **MacBook Notches**, while auto-hiding the top Menu Bar during overlay display.
-  - Large **104–112 pt** icons (adjustable `85%–120%` in Settings) with crisp **256×256 Retina** disk-cached thumbnails, subtle centered Liquid Glass Search capsule, and clean floating page dots.
-  - Uses Apple's native `NSGlassEffectView` (`effectIsInteractive` on macOS 27) for search and folder modals.
-- **Real-Time macOS 15 Pinch & Spread Animation**: Pinch in with 4 fingers to smoothly zoom and fade PinchPad in 1:1 with your fingers. Choose in Settings whether to close by spreading 4 fingers or pinching 4 fingers again (to avoid triggering macOS's built-in Show Desktop gesture).
-- **Remembers Your Last Page**: Automatically reopens to the exact page you were viewing before closing.
-- **Ultra-Low Memory Footprint (8 GB RAM Friendly)**: Keeps only lightweight app metadata in memory while idle (~20 MB). The overlay window, GPU layers, and icon thumbnails are allocated on demand and freed immediately upon closing.
-- **Dock & Menu Bar Integration**: Click the pinned Dock icon or Menu Bar icon to toggle PinchPad directly over the active Desktop or Full-Screen app Space, inspect live `phys_footprint` memory usage, toggle Launch at Login, or open Settings.
-- **Full Grid & Folder Management**:
-  - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination.
+  - Large **104–112 pt** icons (adjustable `85%–120%` in Settings) with crisp **224×224 Retina** `CGImage` thumbnails, FNV-1a cache keys, GPU layer rasterization during zoom, direct frame layout, lazy page building, and Apple continuous squircle folder icons.
+  - Native **`NSGlassEffectView`** (`effectIsInteractive` on macOS 27) for the centered Search capsule and scrollable folder modals.
+- **Real-Time macOS 15 Pinch & Spread Animation**:
+  - Pinch in with 4 fingers to smoothly zoom and fade PinchPad in 1:1 from the exact center of the screen, or click the Dock / Menu Bar icon for a symmetric spring zoom.
+  - Includes **Centroid Guard** (ignores 4-finger Space / Mission Control swipes) and atomic idle filtering (zero main-thread wakeups when closed).
+  - Choose in Settings whether to close by spreading 4 fingers or pinching 4 fingers again (to avoid triggering macOS's built-in Show Desktop gesture).
+- **Full-Screen Space Native (`LSUIElement`)**:
+  - Clicking the pinned Dock icon or Menu Bar icon opens PinchPad directly over the active Desktop **or Full-Screen app Space** without jumping back to Desktop.
+  - Stays out of `⌘ + Tab` and auto-dismisses cleanly when switching apps or swiping Spaces.
+- **Ultra-Low Memory Footprint (~16 MB Idle, < 1 ms Re-Open)**:
+  - Uses a **60-second Warm Pool**: keeps the overlay window warm for 60 seconds after closing for instant `< 1 ms` re-opens, then automatically tears it down to drop idle `phys_footprint` back to ~16 MB.
+  - Zero-leak `Info.plist` scanning on a background queue (no permanent `CFBundle` cache retention) and automatic current-page icon cache trimming.
+- **Full Grid, Folder & Keyboard Management**:
+  - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination and **Remembers Your Last Page**.
   - Type-anywhere instant fuzzy search (searches apps both inside and outside folders).
-  - Drag & drop with live icon shifting, screen-edge page turning (including creating new pages), center-zone folder creation, inline folder renaming, scrollable large folders, and dragging apps out of folders.
+  - Anti-dodge drag & drop with ghost-icon overlap folder creation, reorder dwell, screen-edge page turning (including creating new pages), inline folder renaming, scrollable large folders, and dragging apps out of folders.
+  - Arrow-key navigation that automatically clears the selection pill when you move the mouse.
   - Built-in **Sort & Organize** tools in Settings (`Name A → Z`, `Name Z → A`, `Apple Apps First`, `Recently Installed / Updated`, and `Auto-Organize into Folders`).
-  - Discovers apps across `/Applications`, `/System/Applications`, `/System/Applications/Utilities` (grouped into `"Other"` on first launch), `~/Applications`, `~/Library/Containers/*/Applications`, and user-defined Additional App Folders.
+  - Discovers apps across `/Applications`, `/Applications/Utilities`, `/System/Applications`, `/System/Applications/Utilities` (grouped into `"Other"` on first launch), `~/Applications`, `~/Library/Containers/*/Applications`, and user-defined Additional App Folders.
 - **Multi-Monitor Aware**: Automatically opens on the screen where your mouse cursor is located, with per-display wallpaper caching.
 
 ## Requirements
@@ -50,6 +67,11 @@ To create a distributable `.dmg` installer:
 ```bash
 ./scripts/package-dmg.sh
 ```
+
+> **Gatekeeper Note (Prebuilt `.dmg`):** Because PinchPad is ad-hoc signed without a paid Apple Developer ID certificate, macOS Gatekeeper may warn when opening a downloaded `.dmg` for the first time. After dragging `PinchPad.app` to `/Applications`, clear the quarantine attribute once:
+> ```bash
+> xattr -cr /Applications/PinchPad.app
+> ```
 
 ## Privacy & Permissions
 
