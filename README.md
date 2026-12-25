@@ -42,6 +42,22 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
   - Discovers apps across `/Applications`, `/Applications/Utilities`, `/System/Applications`, `/System/Applications/Utilities` (grouped into `"Other"` on first launch), `~/Applications`, `~/Library/Containers/*/Applications`, and user-defined Additional App Folders.
 - **Multi-Monitor Aware**: Automatically opens on the screen where your mouse cursor is located, with per-display wallpaper caching.
 
+## Installation
+
+### Homebrew (Apple Silicon)
+
+```bash
+brew tap SurakTH/pinchpad https://github.com/SurakTH/PinchPad
+brew trust --cask SurakTH/pinchpad/pinchpad  # Required on Homebrew 7+
+brew install --cask SurakTH/pinchpad/pinchpad
+```
+
+### Direct Download (`.dmg`)
+
+Download `PinchPad-1.0.0-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
+
+> **First-Launch Trust (Gatekeeper):** Because PinchPad is open-source and ad-hoc signed without a paid Apple Developer ID certificate, macOS may show a Gatekeeper notice on first launch. You can allow it natively in **System Settings → Privacy & Security → Open Anyway**, or build from source below.
+
 ## Requirements
 
 - macOS 26.0 (Tahoe) or macOS 27.x (also compiles on macOS 14+ with `NSVisualEffectView` fallback)
@@ -67,11 +83,6 @@ To create a distributable `.dmg` installer:
 ```bash
 ./scripts/package-dmg.sh
 ```
-
-> **Gatekeeper Note (Prebuilt `.dmg`):** Because PinchPad is ad-hoc signed without a paid Apple Developer ID certificate, macOS Gatekeeper may warn when opening a downloaded `.dmg` for the first time. After dragging `PinchPad.app` to `/Applications`, clear the quarantine attribute once:
-> ```bash
-> xattr -cr /Applications/PinchPad.app
-> ```
 
 ## Privacy & Permissions
 
