@@ -28,13 +28,15 @@ final class OverlayWindowController: NSWindowController {
     private var savedPresentationOptions: NSApplication.PresentationOptions = []
     private(set) var currentVisibility: CGFloat = 0.0
 
-    init(apps: [AppItem], layoutStore: LayoutStore, settings: AppSettings) {
+    init?(apps: [AppItem], layoutStore: LayoutStore, settings: AppSettings) {
+        guard let targetScreen = Self.screenUnderMouse() else {
+            return nil
+        }
         self.apps = apps
         self.layoutStore = layoutStore
         self.settings = settings
         self.gridView = PaginatedGridView(frame: .zero, layoutStore: layoutStore)
 
-        let targetScreen = Self.screenUnderMouse()
         let frame = targetScreen.frame
 
         let panel = LaunchGridPanel(
@@ -67,11 +69,11 @@ final class OverlayWindowController: NSWindowController {
         }
     }
 
-    private static func screenUnderMouse() -> NSScreen {
+    private static func screenUnderMouse() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
             ?? NSScreen.main
-            ?? NSScreen.screens[0]
+            ?? NSScreen.screens.first
     }
 
     private func setupUI(screen: NSScreen) {
@@ -158,8 +160,14 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
-        let systemDockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
-        let dotsBottomInset = max(22, systemDockHeight + 12)
+        let leftDockInset = max(0, screen.visibleFrame.minX - screen.frame.minX)
+        let rightDockInset = max(0, screen.frame.maxX - screen.visibleFrame.maxX)
+        let bottomDockInset = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let notchTopInset = screen.safeAreaInsets.top
+
+        let searchTopInset = max(20, notchTopInset + 10)
+        let dotsBottomInset = max(22, bottomDockInset + 12)
+        let horizontalCenterOffset = (leftDockInset - rightDockInset) * 0.5
 
         NSLayoutConstraint.activate([
             backdropView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
@@ -167,19 +175,19 @@ final class OverlayWindowController: NSWindowController {
             backdropView.topAnchor.constraint(equalTo: rootContainer.topAnchor),
             backdropView.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor),
 
-            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: 20),
-            searchBar.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
+            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: searchTopInset),
+            searchBar.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor, constant: horizontalCenterOffset),
             searchBar.widthAnchor.constraint(equalToConstant: 260),
             searchBar.heightAnchor.constraint(equalToConstant: 34),
 
             pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -dotsBottomInset),
-            pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
+            pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor, constant: horizontalCenterOffset),
             pageDots.heightAnchor.constraint(equalToConstant: 14),
 
             gridView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 8),
             gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -8),
-            gridView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
-            gridView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor)
+            gridView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor, constant: leftDockInset),
+            gridView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor, constant: -rightDockInset)
         ])
 
         rootContainer.layoutSubtreeIfNeeded()

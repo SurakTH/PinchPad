@@ -62,6 +62,11 @@ final class PaginatedGridView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        edgeTurnTimer?.invalidate()
+        folderDwellTimer?.invalidate()
+    }
+
     private func setup() {
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)

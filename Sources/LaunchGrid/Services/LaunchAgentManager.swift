@@ -14,14 +14,23 @@ enum LaunchAgentManager {
 
     static func setEnabled(_ enabled: Bool) {
         if enabled {
-            installAndLoad()
+            installIfNeeded()
         } else {
-            unloadAndRemove()
+            removePlist()
         }
     }
 
-    static func installAndLoad() {
+    static func installIfNeeded() {
         let executablePath = Bundle.main.executablePath ?? "/Applications/LaunchGrid.app/Contents/MacOS/LaunchGrid"
+
+        // Only write if missing or executable path changed; never bootout our own running launchd job
+        if let existingData = try? Data(contentsOf: plistURL),
+           let existing = try? PropertyListSerialization.propertyList(from: existingData, format: nil) as? [String: Any],
+           let args = existing["ProgramArguments"] as? [String],
+           args.first == executablePath {
+            return
+        }
+
         let plist: [String: Any] = [
             "Label": label,
             "ProgramArguments": [executablePath],
@@ -37,31 +46,9 @@ enum LaunchAgentManager {
         if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
             try? data.write(to: plistURL, options: .atomic)
         }
-
-        let uid = getuid()
-        runLaunchctl(["bootout", "gui/\(uid)/\(label)"])
-        runLaunchctl(["bootstrap", "gui/\(uid)", plistURL.path])
     }
 
-    static func unloadAndRemove() {
-        let uid = getuid()
-        runLaunchctl(["bootout", "gui/\(uid)/\(label)"])
+    static func removePlist() {
         try? FileManager.default.removeItem(at: plistURL)
-    }
-
-    @discardableResult
-    private static func runLaunchctl(_ args: [String]) -> Int32 {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        proc.arguments = args
-        proc.standardOutput = Pipe()
-        proc.standardError = Pipe()
-        do {
-            try proc.run()
-            proc.waitUntilExit()
-            return proc.terminationStatus
-        } catch {
-            return -1
-        }
     }
 }

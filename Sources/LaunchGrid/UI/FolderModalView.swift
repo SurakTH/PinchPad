@@ -1,6 +1,10 @@
 import AppKit
 import QuartzCore
 
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class FolderModalView: NSView, NSTextFieldDelegate {
     var onLaunchApp: ((AppItem) -> Void)?
     var onRenameFolder: ((String, String) -> Void)?
@@ -13,7 +17,8 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
     private let dimView = NSView()
     private let titleField = NSTextField()
     private var glassPanel: NSView!
-    private let innerGrid = NSView()
+    private let scrollView = NSScrollView()
+    private let innerGrid = FlippedDocumentView()
 
     private var draggedApp: AppItem?
     private var dragGhost: NSImageView?
@@ -44,7 +49,9 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         let cols = 5
         let rowsCount = max(2, (apps.count + cols - 1) / cols)
         let cellH: CGFloat = 136
-        let panelH = min(bounds.height * 0.68, CGFloat(min(rowsCount, 4)) * cellH + 44)
+        let visibleRows = min(rowsCount, 4)
+        let padY: CGFloat = 22
+        let panelH = min(bounds.height * 0.68, CGFloat(visibleRows) * cellH + padY * 2)
 
         titleField.stringValue = folder.name
         titleField.isBordered = false
@@ -67,9 +74,9 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
         )
         addSubview(titleField)
 
-        innerGrid.frame = NSRect(x: 0, y: 0, width: panelW, height: panelH)
+        let contentH = max(panelH, CGFloat(rowsCount) * cellH + padY * 2)
+        innerGrid.frame = NSRect(x: 0, y: 0, width: panelW, height: contentH)
         let padX: CGFloat = 24
-        let padY: CGFloat = 22
         let cellW = (panelW - padX * 2) / CGFloat(cols)
         let modalIconSize: CGFloat = 88
 
@@ -79,7 +86,7 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
             let tileW = min(132, cellW - 4)
             let tileH: CGFloat = 128
             let x = padX + CGFloat(col) * cellW + (cellW - tileW) * 0.5
-            let y = panelH - padY - CGFloat(row + 1) * cellH + (cellH - tileH) * 0.5
+            let y = padY + CGFloat(row) * cellH + (cellH - tileH) * 0.5
             let tile = AppTileView(
                 frame: NSRect(x: x, y: y, width: tileW, height: tileH),
                 content: .app(app),
@@ -102,12 +109,21 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
             innerGrid.addSubview(tile)
         }
 
+        scrollView.frame = NSRect(x: 0, y: 0, width: panelW, height: panelH)
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = (rowsCount > 4)
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.documentView = innerGrid
+
         glassPanel = GlassFactory.makeGlassView(
             style: .regular,
             cornerRadius: 32,
             tint: NSColor.white.withAlphaComponent(0.10),
             interactive: false,
-            content: innerGrid
+            content: scrollView
         )
         glassPanel.appearance = NSAppearance(named: .darkAqua)
         glassPanel.frame = NSRect(
@@ -166,6 +182,14 @@ final class FolderModalView: NSView, NSTextFieldDelegate {
             return true
         }
         return false
+    }
+
+    // Absorb scroll events while folder modal is open so background pages never swipe accidentally
+    override func scrollWheel(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if glassPanel.frame.contains(pt) {
+            scrollView.scrollWheel(with: event)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -133,8 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if interactiveState == .none {
             if pinchIn && overlayController == nil {
+                guard let ctrl = makeOverlayController() else { return }
                 interactiveState = .opening
-                let ctrl = makeOverlayController()
                 overlayController = ctrl
                 ctrl.beginInteractiveOpen()
             } else if overlayController != nil {
@@ -175,8 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func makeOverlayController() -> OverlayWindowController {
-        let controller = OverlayWindowController(apps: apps, layoutStore: layoutStore, settings: settings)
+    private func makeOverlayController() -> OverlayWindowController? {
+        guard let controller = OverlayWindowController(apps: apps, layoutStore: layoutStore, settings: settings) else {
+            return nil
+        }
         controller.onDismissed = { [weak self] _ in
             guard let self else { return }
             self.overlayController = nil
@@ -210,8 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func openOverlay() {
-        guard overlayController == nil else { return }
-        let controller = makeOverlayController()
+        guard overlayController == nil, let controller = makeOverlayController() else { return }
         overlayController = controller
         controller.showOverlay()
     }

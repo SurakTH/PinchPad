@@ -3,8 +3,9 @@ import CoreImage
 import ImageIO
 
 enum WallpaperBackdropService {
-    private static var cachedKey: String?
-    private static var cachedImage: CGImage?
+    private static var cache: [String: CGImage] = [:]
+    private static var cacheOrder: [String] = []
+    private static let maxEntries = 4
 
     static func blurredWallpaper(for screen: NSScreen) -> CGImage? {
         guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
@@ -20,8 +21,8 @@ enum WallpaperBackdropService {
         let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
         let key = "\(url.path)|\(Int64(mtime))"
 
-        if cachedKey == key, let cachedImage {
-            return cachedImage
+        if let cached = cache[key] {
+            return cached
         }
 
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
@@ -65,8 +66,12 @@ enum WallpaperBackdropService {
             return nil
         }
 
-        cachedKey = key
-        cachedImage = result
+        if cacheOrder.count >= maxEntries, let oldest = cacheOrder.first {
+            cacheOrder.removeFirst()
+            cache.removeValue(forKey: oldest)
+        }
+        cache[key] = result
+        cacheOrder.append(key)
         return result
     }
 }
