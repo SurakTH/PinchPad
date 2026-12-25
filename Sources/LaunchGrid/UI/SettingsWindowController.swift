@@ -13,6 +13,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rowsValueLabel = NSTextField(labelWithString: "")
     private let columnsStepper = NSStepper()
     private let rowsStepper = NSStepper()
+    private let iconSizeLabel = NSTextField(labelWithString: "")
+    private let iconSizeSlider = NSSlider(value: 1.0, minValue: 0.85, maxValue: 1.20, target: nil, action: nil)
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
     private let builtInPinchButton = NSButton(title: "", target: nil, action: nil)
@@ -26,7 +28,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.hiddenApps = hiddenApps
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 540),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 600),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -63,7 +65,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ])
 
         // Grid section
-        let gridHeader = NSTextField(labelWithString: "Grid Layout")
+        let gridHeader = NSTextField(labelWithString: "Grid Layout & Icon Size")
         gridHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         root.addArrangedSubview(gridHeader)
 
@@ -89,6 +91,19 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         gridRow.addArrangedSubview(rowsValueLabel)
         gridRow.addArrangedSubview(rowsStepper)
         root.addArrangedSubview(gridRow)
+
+        let iconSizeRow = NSStackView()
+        iconSizeRow.orientation = .horizontal
+        iconSizeRow.spacing = 10
+        iconSizeSlider.doubleValue = settings.iconScale
+        iconSizeSlider.target = self
+        iconSizeSlider.action = #selector(iconSizeChanged)
+        iconSizeSlider.translatesAutoresizingMaskIntoConstraints = false
+        iconSizeSlider.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        updateIconSizeLabel()
+        iconSizeRow.addArrangedSubview(iconSizeLabel)
+        iconSizeRow.addArrangedSubview(iconSizeSlider)
+        root.addArrangedSubview(iconSizeRow)
 
         root.addArrangedSubview(makeSeparator())
 
@@ -118,16 +133,24 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         let gestureButtonsRow = NSStackView()
         gestureButtonsRow.orientation = .horizontal
-        gestureButtonsRow.spacing = 10
+        gestureButtonsRow.spacing = 8
 
         builtInPinchButton.target = self
         builtInPinchButton.action = #selector(toggleBuiltInPinch)
         updateBuiltInPinchTitle()
 
+        let trackpadBtn = NSButton(title: "Open Trackpad Settings…", target: self, action: #selector(openTrackpadSettings))
         let permBtn = NSButton(title: "Privacy & Security…", target: self, action: #selector(openPrivacySettings))
         gestureButtonsRow.addArrangedSubview(builtInPinchButton)
+        gestureButtonsRow.addArrangedSubview(trackpadBtn)
         gestureButtonsRow.addArrangedSubview(permBtn)
         root.addArrangedSubview(gestureButtonsRow)
+
+        let tipLabel = NSTextField(wrappingLabelWithString: "Tip: If macOS still opens the built-in Apps view on pinch, click 'Disable macOS Built-in Pinch Gesture' above, or open Trackpad Settings → More Gestures and disable Launchpad / Apps (log out & back in if needed).")
+        tipLabel.font = .systemFont(ofSize: 11)
+        tipLabel.textColor = .secondaryLabelColor
+        tipLabel.preferredMaxLayoutWidth = 490
+        root.addArrangedSubview(tipLabel)
 
         root.addArrangedSubview(makeSeparator())
 
@@ -195,7 +218,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let sep = NSBox()
         sep.boxType = .separator
         sep.translatesAutoresizingMaskIntoConstraints = false
-        sep.widthAnchor.constraint(equalToConstant: 470).isActive = true
+        sep.widthAnchor.constraint(equalToConstant: 490).isActive = true
         return sep
     }
 
@@ -204,11 +227,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         rowsValueLabel.stringValue = "Rows: \(rowsStepper.integerValue)"
     }
 
+    private func updateIconSizeLabel() {
+        let pct = Int(round(iconSizeSlider.doubleValue * 100))
+        iconSizeLabel.stringValue = "Icon Size: \(pct)%"
+    }
+
     private func updateBuiltInPinchTitle() {
         if SystemGestureManager.isBuiltInPinchDisabled() {
-            builtInPinchButton.title = "Restore macOS Built-in Pinch Gesture"
+            builtInPinchButton.title = "Restore macOS Built-in Pinch"
         } else {
-            builtInPinchButton.title = "Disable macOS Built-in Pinch Gesture"
+            builtInPinchButton.title = "Disable macOS Built-in Pinch"
         }
     }
 
@@ -243,6 +271,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         onSettingsChanged?(settings)
     }
 
+    @objc private func iconSizeChanged() {
+        updateIconSizeLabel()
+        settings.iconScale = iconSizeSlider.doubleValue
+        onSettingsChanged?(settings)
+    }
+
     @objc private func toggleChanged() {
         settings.enableTrackpadPinch = (pinchCheckbox.state == .on)
         settings.scanHomeContainers = (containersCheckbox.state == .on)
@@ -260,6 +294,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let currentlyDisabled = SystemGestureManager.isBuiltInPinchDisabled()
         SystemGestureManager.setBuiltInPinchDisabled(!currentlyDisabled)
         updateBuiltInPinchTitle()
+    }
+
+    @objc private func openTrackpadSettings() {
+        SystemGestureManager.openTrackpadSettings()
     }
 
     @objc private func addFolderTapped() {

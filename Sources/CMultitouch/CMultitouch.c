@@ -67,9 +67,11 @@ static void *g_context = NULL;
 static float g_sensitivity = 0.22f;
 
 static bool g_tracking = false;
-static bool g_armed = true;
+static int g_locked_dir = 0;
 static float g_initial_spread = 0.0f;
-static double g_last_trigger_time = 0.0;
+static float g_last_progress = 0.0f;
+static float g_last_velocity = 0.0f;
+static double g_last_emit_time = 0.0;
 
 static double monotonic_seconds(void) {
     struct timespec ts;
@@ -95,14 +97,32 @@ static bool ensure_framework_loaded(void) {
     return g_create_list && g_register_cb && g_unregister_cb && g_device_start && g_device_stop;
 }
 
+static void reset_tracking_state(void) {
+    g_tracking = false;
+    g_locked_dir = 0;
+    g_initial_spread = 0.0f;
+    g_last_progress = 0.0f;
+    g_last_velocity = 0.0f;
+}
+
+static void emit_gesture(int phase, int direction, float progress, float velocity) {
+    LGGestureCallback cb = g_callback;
+    void *ctx = g_context;
+    if (cb) {
+        cb(phase, direction, progress, velocity, ctx);
+    }
+}
+
 static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int numTouches, double timestamp, int frame) {
     (void)device;
     (void)timestamp;
     (void)frame;
 
     if (!touches || numTouches <= 0) {
-        g_tracking = false;
-        g_armed = true;
+        if (g_tracking && g_locked_dir != 0) {
+            emit_gesture(LG_GESTURE_PHASE_ENDED, g_locked_dir, g_last_progress, g_last_velocity);
+        }
+        reset_tracking_state();
         return;
     }
 
@@ -119,8 +139,10 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
     }
 
     if (activeCount < 3) {
-        g_tracking = false;
-        g_armed = true;
+        if (g_tracking && g_locked_dir != 0) {
+            emit_gesture(LG_GESTURE_PHASE_ENDED, g_locked_dir, g_last_progress, g_last_velocity);
+        }
+        reset_tracking_state();
         return;
     }
 
@@ -140,45 +162,50 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         }
     }
     float spread = spreadSum / (float)activeCount;
+    double now = monotonic_seconds();
 
     if (!g_tracking) {
-        if (spread < 0.10f) {
+        if (spread < 0.08f) {
             return;
         }
         g_tracking = true;
+        g_locked_dir = 0;
         g_initial_spread = spread;
+        g_last_progress = 0.0f;
+        g_last_velocity = 0.0f;
+        g_last_emit_time = now;
         return;
     }
 
-    if (!g_armed || g_initial_spread <= 0.001f) {
-        return;
-    }
-
-    double now = monotonic_seconds();
-    if (now - g_last_trigger_time < 0.45) {
+    if (g_initial_spread <= 0.001f) {
         return;
     }
 
     float delta = (spread - g_initial_spread) / g_initial_spread;
+    if (g_locked_dir == 0) {
+        if (fabsf(delta) < 0.025f) {
+            return;
+        }
+        g_locked_dir = (delta < 0.0f) ? LG_GESTURE_DIR_PINCH_IN : LG_GESTURE_DIR_SPREAD_OUT;
+    }
+
     float sens = g_sensitivity;
     if (sens < 0.08f) sens = 0.08f;
     if (sens > 0.50f) sens = 0.50f;
+    float fullTravel = fmaxf(0.18f, sens * 1.85f);
 
-    int triggered = 0;
-    if (delta <= -sens) {
-        triggered = LG_GESTURE_PINCH_IN;
-    } else if (delta >= sens) {
-        triggered = LG_GESTURE_SPREAD_OUT;
-    }
+    float raw = (g_locked_dir == LG_GESTURE_DIR_PINCH_IN) ? -delta : delta;
+    float progress = raw / fullTravel;
+    if (progress < 0.0f) progress = 0.0f;
+    if (progress > 1.0f) progress = 1.0f;
 
-    if (triggered != 0) {
-        g_armed = false;
-        g_last_trigger_time = now;
-        LGGestureCallback cb = g_callback;
-        void *ctx = g_context;
-        if (cb) {
-            cb(triggered, ctx);
-        }
+    double dt = now - g_last_emit_time;
+    if (dt >= 0.008 || fabsf(progress - g_last_progress) >= 0.02f) {
+        float v = (dt > 0.001) ? (float)((progress - g_last_progress) / dt) : 0.0f;
+        g_last_velocity = g_last_velocity * 0.5f + v * 0.5f;
+        g_last_progress = progress;
+        g_last_emit_time = now;
+        emit_gesture(LG_GESTURE_PHASE_CHANGED, g_locked_dir, progress, g_last_velocity);
     }
 }
 
@@ -200,8 +227,7 @@ static void stop_locked(void) {
     }
     g_device_count = 0;
     g_running = false;
-    g_tracking = false;
-    g_armed = true;
+    reset_tracking_state();
 }
 
 static bool start_locked(void) {

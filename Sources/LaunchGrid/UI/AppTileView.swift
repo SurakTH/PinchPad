@@ -108,7 +108,7 @@ final class AppTileView: NSView {
             selectionPill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
 
             iconContainer.centerXAnchor.constraint(equalTo: centerXAnchor),
-            iconContainer.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            iconContainer.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             iconContainer.widthAnchor.constraint(equalToConstant: iconSize),
             iconContainer.heightAnchor.constraint(equalToConstant: iconSize),
 
@@ -117,7 +117,7 @@ final class AppTileView: NSView {
             dropHighlightRing.widthAnchor.constraint(equalToConstant: ringSize),
             dropHighlightRing.heightAnchor.constraint(equalToConstant: ringSize),
 
-            titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 6),
+            titleLabel.topAnchor.constraint(equalTo: iconContainer.bottomAnchor, constant: 5),
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             titleLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4)
         ])

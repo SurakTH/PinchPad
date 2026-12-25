@@ -3,6 +3,7 @@ import Foundation
 struct AppSettings: Codable {
     var columns: Int = 7
     var rows: Int = 5
+    var iconScale: Double = 1.0
     var enableTrackpadPinch: Bool = true
     var pinchSensitivity: Float = 0.22
     var scanHomeContainers: Bool = true
@@ -12,6 +13,7 @@ struct AppSettings: Codable {
     enum CodingKeys: String, CodingKey {
         case columns
         case rows
+        case iconScale
         case enableTrackpadPinch
         case pinchSensitivity
         case scanHomeContainers
@@ -25,6 +27,7 @@ struct AppSettings: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         columns = try c.decodeIfPresent(Int.self, forKey: .columns) ?? 7
         rows = try c.decodeIfPresent(Int.self, forKey: .rows) ?? 5
+        iconScale = try c.decodeIfPresent(Double.self, forKey: .iconScale) ?? 1.0
         enableTrackpadPinch = try c.decodeIfPresent(Bool.self, forKey: .enableTrackpadPinch) ?? true
         pinchSensitivity = try c.decodeIfPresent(Float.self, forKey: .pinchSensitivity) ?? 0.22
         scanHomeContainers = try c.decodeIfPresent(Bool.self, forKey: .scanHomeContainers) ?? true

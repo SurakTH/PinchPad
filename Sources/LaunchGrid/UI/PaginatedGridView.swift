@@ -14,6 +14,10 @@ final class PaginatedGridView: NSView {
     private var appMap: [String: AppItem] = [:]
     private var columns: Int = 7
     private var rows: Int = 5
+    private var iconScale: CGFloat = 1.0
+    private var lastApps: [AppItem] = []
+    private var lastSearchQuery: String = ""
+    private var lastBuiltIconSize: CGFloat = 0
 
     private let pagesContainer = NSView()
     private var glassBatchHost: NSView!
@@ -62,9 +66,12 @@ final class PaginatedGridView: NSView {
         addSubview(glassBatchHost)
     }
 
-    func reload(apps: [AppItem], columns: Int, rows: Int, searchQuery: String) {
+    func reload(apps: [AppItem], columns: Int, rows: Int, iconScale: CGFloat, searchQuery: String) {
+        self.lastApps = apps
         self.columns = max(4, columns)
         self.rows = max(3, rows)
+        self.iconScale = max(0.75, min(1.30, iconScale))
+        self.lastSearchQuery = searchQuery
         self.appMap = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
 
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -132,20 +139,28 @@ final class PaginatedGridView: NSView {
     override func layout() {
         super.layout()
         glassBatchHost.frame = bounds
+        if bounds.width > 100 && bounds.height > 100 && !lastApps.isEmpty {
+            let m = gridMetrics()
+            if abs(m.iconSize - lastBuiltIconSize) >= 2 {
+                rebuildPages()
+                return
+            }
+        }
         layoutPageViews(animated: false)
     }
 
     private func computeIconSize(cellW: CGFloat, cellH: CGFloat) -> CGFloat {
-        let candidate = floor(min(cellW * 0.62, cellH * 0.66))
-        return max(72, min(104, candidate))
+        let base = floor(min(cellW * 0.68, cellH * 0.74))
+        let scaled = floor(base * iconScale)
+        return max(76, min(136, scaled))
     }
 
     private func gridMetrics() -> (originX: CGFloat, originY: CGFloat, cellW: CGFloat, cellH: CGFloat, iconSize: CGFloat) {
         let w = bounds.width
         let h = bounds.height
-        let horizontalInset = max(48, w * 0.085)
-        let topInset: CGFloat = 10
-        let bottomInset: CGFloat = 10
+        let horizontalInset = max(48, w * 0.068)
+        let topInset: CGFloat = 4
+        let bottomInset: CGFloat = 4
         let usableW = max(200, w - horizontalInset * 2)
         let usableH = max(200, h - topInset - bottomInset)
 
@@ -158,8 +173,8 @@ final class PaginatedGridView: NSView {
     private func frameForSlot(index: Int, metrics m: (originX: CGFloat, originY: CGFloat, cellW: CGFloat, cellH: CGFloat, iconSize: CGFloat)) -> NSRect {
         let col = index % columns
         let row = index / columns
-        let tileW = min(m.cellW - 4, m.iconSize + 56)
-        let tileH = min(m.cellH, m.iconSize + 36)
+        let tileW = min(m.cellW - 4, m.iconSize + 44)
+        let tileH = min(m.cellH, m.iconSize + 28)
         let x = m.originX + CGFloat(col) * m.cellW + (m.cellW - tileW) * 0.5
         let y = m.originY - CGFloat(row + 1) * m.cellH + (m.cellH - tileH) * 0.5
         return NSRect(x: x, y: y, width: tileW, height: tileH)
@@ -175,6 +190,7 @@ final class PaginatedGridView: NSView {
 
         let cap = max(1, columns * rows)
         let m = gridMetrics()
+        lastBuiltIconSize = m.iconSize
 
         for pIdx in 0..<pageCount {
             let pageView = NSView(frame: bounds)
@@ -458,7 +474,7 @@ final class PaginatedGridView: NSView {
         if let source = draggedTile, case .app = source.content {
             for candidate in tiles(onPage: currentPage) where candidate !== source {
                 let centerInSelf = convert(NSPoint(x: candidate.bounds.midX, y: candidate.bounds.midY), from: candidate)
-                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 42 {
+                if hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y) < 44 {
                     candidate.isDropTargetHighlighted = true
                     highlightedTargetTile = candidate
                     break

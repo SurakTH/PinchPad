@@ -23,8 +23,8 @@ final class GestureManager {
         }
     }
 
-    var onPinchIn: (() -> Void)?
-    var onSpreadOut: (() -> Void)?
+    var onGestureUpdate: ((_ direction: Int, _ progress: CGFloat) -> Void)?
+    var onGestureEnd: ((_ direction: Int, _ progress: CGFloat, _ velocity: CGFloat) -> Void)?
 
     private(set) var isEnabled: Bool = false
     private var wakeObserver: NSObjectProtocol?
@@ -76,20 +76,26 @@ final class GestureManager {
         return .active(deviceCount: count)
     }
 
-    fileprivate func handleGesture(rawType: Int32) {
+    fileprivate func handleGesture(phase: Int32, direction: Int32, progress: Float, velocity: Float) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if rawType == Int32(LG_GESTURE_PINCH_IN.rawValue) {
-                self.onPinchIn?()
-            } else if rawType == Int32(LG_GESTURE_SPREAD_OUT.rawValue) {
-                self.onSpreadOut?()
+            if phase == Int32(LG_GESTURE_PHASE_CHANGED.rawValue) {
+                self.onGestureUpdate?(Int(direction), CGFloat(progress))
+            } else if phase == Int32(LG_GESTURE_PHASE_ENDED.rawValue) {
+                self.onGestureEnd?(Int(direction), CGFloat(progress), CGFloat(velocity))
             }
         }
     }
 }
 
-private func gestureCallbackBridge(gestureType: Int32, context: UnsafeMutableRawPointer?) {
+private func gestureCallbackBridge(
+    phase: Int32,
+    direction: Int32,
+    progress: Float,
+    velocity: Float,
+    context: UnsafeMutableRawPointer?
+) {
     guard let context else { return }
     let manager = Unmanaged<GestureManager>.fromOpaque(context).takeUnretainedValue()
-    manager.handleGesture(rawType: gestureType)
+    manager.handleGesture(phase: phase, direction: direction, progress: progress, velocity: velocity)
 }

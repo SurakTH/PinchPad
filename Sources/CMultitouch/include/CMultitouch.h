@@ -8,11 +8,16 @@ extern "C" {
 #endif
 
 typedef enum {
-    LG_GESTURE_PINCH_IN = 1,
-    LG_GESTURE_SPREAD_OUT = 2
-} LGGestureType;
+    LG_GESTURE_PHASE_CHANGED = 1,
+    LG_GESTURE_PHASE_ENDED = 2
+} LGGesturePhase;
 
-typedef void (*LGGestureCallback)(int gestureType, void *context);
+typedef enum {
+    LG_GESTURE_DIR_PINCH_IN = 1,
+    LG_GESTURE_DIR_SPREAD_OUT = -1
+} LGGestureDirection;
+
+typedef void (*LGGestureCallback)(int phase, int direction, float progress, float velocity, void *context);
 
 bool lg_mt_start(LGGestureCallback callback, void *context, float sensitivity);
 void lg_mt_set_sensitivity(float sensitivity);

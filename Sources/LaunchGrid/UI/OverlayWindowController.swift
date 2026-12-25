@@ -12,7 +12,7 @@ final class OverlayWindowController: NSWindowController {
     var onRefreshRequested: (() -> Void)?
 
     private let layoutStore: LayoutStore
-    private let settings: AppSettings
+    private var settings: AppSettings
     private var apps: [AppItem]
 
     private let rootContainer = NSView()
@@ -20,12 +20,14 @@ final class OverlayWindowController: NSWindowController {
     private let searchBar = SearchBarView()
     private let gridView: PaginatedGridView
     private let pageDots = PageDotsView()
+    private var mirrorDock: MirrorDockView?
     private var folderModal: FolderModalView?
 
     private var keyMonitor: Any?
     private var isClosing = false
     private var previousApp: NSRunningApplication?
     private var savedPresentationOptions: NSApplication.PresentationOptions = []
+    private(set) var currentVisibility: CGFloat = 0.0
 
     init(apps: [AppItem], layoutStore: LayoutStore, settings: AppSettings) {
         self.apps = apps
@@ -42,7 +44,6 @@ final class OverlayWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        // Sit just below the Dock so the Dock remains visible and interactive at the bottom
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.backgroundColor = .clear
@@ -96,6 +97,7 @@ final class OverlayWindowController: NSWindowController {
                 apps: self.apps,
                 columns: self.settings.columns,
                 rows: self.settings.rows,
+                iconScale: CGFloat(self.settings.iconScale),
                 searchQuery: q
             )
         }
@@ -131,6 +133,7 @@ final class OverlayWindowController: NSWindowController {
                 apps: self.apps,
                 columns: self.settings.columns,
                 rows: self.settings.rows,
+                iconScale: CGFloat(self.settings.iconScale),
                 searchQuery: self.searchBar.query
             )
         }
@@ -140,6 +143,7 @@ final class OverlayWindowController: NSWindowController {
                 apps: self.apps,
                 columns: self.settings.columns,
                 rows: self.settings.rows,
+                iconScale: CGFloat(self.settings.iconScale),
                 searchQuery: self.searchBar.query
             )
         }
@@ -154,32 +158,128 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
-        // Leave generous room above the Dock so icons & dots sit cleanly like Apple Launchpad
-        let dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
-        let dotsBottomInset = max(24, dockHeight + 16)
+        let systemDockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let needsMirrorDock = (systemDockHeight < 10)
 
-        NSLayoutConstraint.activate([
+        var constraints: [NSLayoutConstraint] = [
             backdropView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             backdropView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
             backdropView.topAnchor.constraint(equalTo: rootContainer.topAnchor),
             backdropView.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor),
 
-            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: 28),
+            searchBar.topAnchor.constraint(equalTo: rootContainer.topAnchor, constant: 20),
             searchBar.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
             searchBar.widthAnchor.constraint(equalToConstant: 246),
             searchBar.heightAnchor.constraint(equalToConstant: 30),
 
-            pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -dotsBottomInset),
             pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
             pageDots.heightAnchor.constraint(equalToConstant: 14),
 
-            gridView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 14),
-            gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -12),
+            gridView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 8),
+            gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -8),
             gridView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             gridView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor)
-        ])
+        ]
 
-        gridView.reload(apps: apps, columns: settings.columns, rows: settings.rows, searchQuery: "")
+        if needsMirrorDock {
+            let dock = MirrorDockView(maxWidth: screen.frame.width - 48)
+            dock.translatesAutoresizingMaskIntoConstraints = false
+            dock.onLaunchApp = { [weak self] url in
+                self?.launchURL(url)
+            }
+            dock.onDismissRequested = { [weak self] in
+                self?.dismiss(launchedApp: false)
+            }
+            rootContainer.addSubview(dock)
+            mirrorDock = dock
+
+            constraints.append(contentsOf: [
+                dock.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
+                dock.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -10),
+                pageDots.bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -10)
+            ])
+        } else {
+            constraints.append(
+                pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -(systemDockHeight + 12))
+            )
+        }
+
+        NSLayoutConstraint.activate(constraints)
+        rootContainer.layoutSubtreeIfNeeded()
+
+        gridView.reload(
+            apps: apps,
+            columns: settings.columns,
+            rows: settings.rows,
+            iconScale: CGFloat(settings.iconScale),
+            searchQuery: ""
+        )
+    }
+
+    // MARK: - Interactive macOS 15 Pinch & Spread Transitions
+
+    func beginInteractiveOpen() {
+        guard let panel = window else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
+            previousApp = front
+        }
+
+        savedPresentationOptions = NSApp.presentationOptions
+        NSApp.presentationOptions = [.autoHideMenuBar]
+
+        applyInteractiveProgress(0.0)
+        panel.orderFront(nil)
+    }
+
+    func applyInteractiveProgress(_ visibility: CGFloat) {
+        guard !isClosing else { return }
+        let v = max(0, min(1, visibility))
+        currentVisibility = v
+        let scale = 1.22 - 0.22 * v
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rootContainer.alphaValue = v
+        if let layer = gridView.layer {
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
+            layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
+        }
+        CATransaction.commit()
+    }
+
+    func finishInteractive(commitOpen: Bool) {
+        guard !isClosing, let panel = window else { return }
+        if commitOpen {
+            currentVisibility = 1.0
+            panel.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+
+            if let layer = gridView.layer {
+                let currentScale = (layer.presentation()?.value(forKeyPath: "transform.scale") as? CGFloat)
+                    ?? (1.22 - 0.22 * currentVisibility)
+                layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
+                let spring = CASpringAnimation(keyPath: "transform.scale")
+                spring.fromValue = currentScale
+                spring.toValue = 1.0
+                spring.damping = 24
+                spring.stiffness = 380
+                spring.mass = 0.8
+                spring.duration = spring.settlingDuration
+                layer.transform = CATransform3DIdentity
+                layer.add(spring, forKey: "commitScale")
+            }
+
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                rootContainer.animator().alphaValue = 1.0
+            }
+        } else {
+            dismiss(launchedApp: false, targetZoomOut: 1.22)
+        }
     }
 
     func showOverlay() {
@@ -191,34 +291,37 @@ final class OverlayWindowController: NSWindowController {
 
         savedPresentationOptions = NSApp.presentationOptions
         NSApp.presentationOptions = [.autoHideMenuBar]
+        currentVisibility = 1.0
 
         rootContainer.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        if let layer = rootContainer.layer {
+        if let layer = gridView.layer {
             layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-            layer.position = CGPoint(x: rootContainer.bounds.midX, y: rootContainer.bounds.midY)
+            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
             let spring = CASpringAnimation(keyPath: "transform.scale")
-            spring.fromValue = 0.96
+            spring.fromValue = 1.16
             spring.toValue = 1.0
             spring.damping = 24
             spring.stiffness = 380
             spring.mass = 0.8
             spring.duration = spring.settlingDuration
+            layer.transform = CATransform3DIdentity
             layer.add(spring, forKey: "openScale")
         }
 
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
+            ctx.duration = 0.16
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             rootContainer.animator().alphaValue = 1.0
         }
     }
 
-    func dismiss(launchedApp: Bool) {
+    func dismiss(launchedApp: Bool, targetZoomOut: CGFloat = 1.16) {
         guard !isClosing, let panel = window else { return }
         isClosing = true
+        currentVisibility = 0.0
 
         folderModal?.commitRenameIfNeeded()
 
@@ -227,8 +330,20 @@ final class OverlayWindowController: NSWindowController {
             self.keyMonitor = nil
         }
 
+        if let layer = gridView.layer {
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
+            let anim = CABasicAnimation(keyPath: "transform.scale")
+            anim.fromValue = layer.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
+            anim.toValue = targetZoomOut
+            anim.duration = 0.14
+            anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            layer.transform = CATransform3DMakeScale(targetZoomOut, targetZoomOut, 1.0)
+            layer.add(anim, forKey: "closeScale")
+        }
+
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.11
+            ctx.duration = 0.14
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             rootContainer.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
@@ -244,18 +359,25 @@ final class OverlayWindowController: NSWindowController {
         })
     }
 
-    func updateCatalog(_ newApps: [AppItem]) {
+    func updateCatalog(_ newApps: [AppItem], settings updatedSettings: AppSettings? = nil) {
+        if let updatedSettings {
+            self.settings = updatedSettings
+        }
         apps = newApps
         gridView.reload(
             apps: apps,
             columns: settings.columns,
             rows: settings.rows,
+            iconScale: CGFloat(settings.iconScale),
             searchQuery: searchBar.query
         )
     }
 
     private func launchApp(_ app: AppItem) {
-        let url = URL(fileURLWithPath: app.path)
+        launchURL(URL(fileURLWithPath: app.path))
+    }
+
+    private func launchURL(_ url: URL) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in }
@@ -279,6 +401,7 @@ final class OverlayWindowController: NSWindowController {
                 apps: self.apps,
                 columns: self.settings.columns,
                 rows: self.settings.rows,
+                iconScale: CGFloat(self.settings.iconScale),
                 searchQuery: self.searchBar.query
             )
         }
@@ -295,6 +418,7 @@ final class OverlayWindowController: NSWindowController {
                 apps: self.apps,
                 columns: self.settings.columns,
                 rows: self.settings.rows,
+                iconScale: CGFloat(self.settings.iconScale),
                 searchQuery: self.searchBar.query
             )
         }
@@ -338,13 +462,13 @@ final class OverlayWindowController: NSWindowController {
             }
 
             switch event.keyCode {
-            case 53: // Escape
+            case 53:
                 self.handleEscape()
                 return nil
-            case 36, 76: // Return / Enter
+            case 36, 76:
                 self.gridView.activateSelectedOrFirst()
                 return nil
-            case 123: // Left Arrow
+            case 123:
                 if self.searchBar.query.isEmpty && event.modifierFlags.contains(.command) {
                     self.gridView.goToPage(self.gridView.currentPage - 1)
                 } else if self.searchBar.query.isEmpty {
@@ -353,7 +477,7 @@ final class OverlayWindowController: NSWindowController {
                     return event
                 }
                 return nil
-            case 124: // Right Arrow
+            case 124:
                 if self.searchBar.query.isEmpty && event.modifierFlags.contains(.command) {
                     self.gridView.goToPage(self.gridView.currentPage + 1)
                 } else if self.searchBar.query.isEmpty {
@@ -362,10 +486,10 @@ final class OverlayWindowController: NSWindowController {
                     return event
                 }
                 return nil
-            case 125: // Down Arrow
+            case 125:
                 self.gridView.moveSelection(dx: 0, dy: 1)
                 return nil
-            case 126: // Up Arrow
+            case 126:
                 self.gridView.moveSelection(dx: 0, dy: -1)
                 return nil
             default:

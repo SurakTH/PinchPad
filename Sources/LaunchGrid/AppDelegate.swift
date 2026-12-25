@@ -1,6 +1,13 @@
 import AppKit
+import CMultitouch
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private enum InteractiveGestureState {
+        case none
+        case opening
+        case closing
+    }
+
     private var settings = AppSettings.load()
     private let scanner = AppScanner()
     private let layoutStore = LayoutStore()
@@ -9,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var apps: [AppItem] = []
     private var overlayController: OverlayWindowController?
     private var settingsController: SettingsWindowController?
+    private var interactiveState: InteractiveGestureState = .none
 
     private var statusItem: NSStatusItem?
     private var memoryMenuItem: NSMenuItem?
@@ -93,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let quitItem = NSMenuItem(title: "Quit LaunchGrid", action: #selector(menuQuitTapped), keyEquivalent: "q")
         quitItem.target = self
+        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         menu.addItem(quitItem)
 
         item.menu = menu
@@ -107,15 +116,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setupGestures() {
-        gestureManager.onPinchIn = { [weak self] in
-            self?.openOverlay()
+        gestureManager.onGestureUpdate = { [weak self] direction, progress in
+            self?.handleInteractiveUpdate(direction: direction, progress: progress)
         }
-        gestureManager.onSpreadOut = { [weak self] in
-            self?.closeOverlay(launchedApp: false)
+        gestureManager.onGestureEnd = { [weak self] direction, progress, velocity in
+            self?.handleInteractiveEnd(direction: direction, progress: progress, velocity: velocity)
         }
         if settings.enableTrackpadPinch {
             gestureManager.start(sensitivity: settings.pinchSensitivity)
         }
+    }
+
+    private func handleInteractiveUpdate(direction: Int, progress: CGFloat) {
+        let pinchIn = (direction == Int(LG_GESTURE_DIR_PINCH_IN.rawValue))
+        let spreadOut = (direction == Int(LG_GESTURE_DIR_SPREAD_OUT.rawValue))
+
+        if interactiveState == .none {
+            if pinchIn && overlayController == nil {
+                interactiveState = .opening
+                let ctrl = makeOverlayController()
+                overlayController = ctrl
+                ctrl.beginInteractiveOpen()
+            } else if spreadOut && overlayController != nil {
+                interactiveState = .closing
+            }
+        }
+
+        switch interactiveState {
+        case .opening:
+            let vis = pinchIn ? progress : max(0, 1 - progress)
+            overlayController?.applyInteractiveProgress(vis)
+        case .closing:
+            let vis = spreadOut ? max(0, 1 - progress) : min(1, progress)
+            overlayController?.applyInteractiveProgress(vis)
+        case .none:
+            break
+        }
+    }
+
+    private func handleInteractiveEnd(direction: Int, progress: CGFloat, velocity: CGFloat) {
+        defer { interactiveState = .none }
+        guard let ctrl = overlayController else { return }
+
+        switch interactiveState {
+        case .opening:
+            let shouldOpen = (progress >= 0.35) || (velocity >= 1.2 && progress >= 0.14)
+            ctrl.finishInteractive(commitOpen: shouldOpen)
+        case .closing:
+            let shouldClose = (progress >= 0.35) || (velocity >= 1.2 && progress >= 0.14)
+            ctrl.finishInteractive(commitOpen: !shouldClose)
+        case .none:
+            break
+        }
+    }
+
+    private func makeOverlayController() -> OverlayWindowController {
+        let controller = OverlayWindowController(apps: apps, layoutStore: layoutStore, settings: settings)
+        controller.onDismissed = { [weak self] _ in
+            guard let self else { return }
+            self.overlayController = nil
+            self.interactiveState = .none
+            IconCache.shared.purgeMemoryCache()
+        }
+        controller.onHideApp = { [weak self] _ in
+            self?.refreshCatalog()
+        }
+        controller.onRefreshRequested = { [weak self] in
+            self?.refreshCatalog()
+        }
+        return controller
     }
 
     private func refreshCatalog() {
@@ -124,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             customFolders: settings.customFolders
         )
         layoutStore.reconcile(with: apps, pageCapacity: settings.pageCapacity)
-        overlayController?.updateCatalog(apps)
+        overlayController?.updateCatalog(apps, settings: settings)
     }
 
     func toggleOverlay() {
@@ -137,18 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openOverlay() {
         guard overlayController == nil else { return }
-        let controller = OverlayWindowController(apps: apps, layoutStore: layoutStore, settings: settings)
-        controller.onDismissed = { [weak self] _ in
-            guard let self else { return }
-            self.overlayController = nil
-            IconCache.shared.purgeMemoryCache()
-        }
-        controller.onHideApp = { [weak self] _ in
-            self?.refreshCatalog()
-        }
-        controller.onRefreshRequested = { [weak self] in
-            self?.refreshCatalog()
-        }
+        let controller = makeOverlayController()
         overlayController = controller
         controller.showOverlay()
     }
@@ -192,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ctrl.onSettingsChanged = { [weak self] updated in
             guard let self else { return }
             let gridChanged = (updated.columns != self.settings.columns || updated.rows != self.settings.rows)
+            let iconScaleChanged = (abs(updated.iconScale - self.settings.iconScale) > 0.001)
             let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
             let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
             let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
@@ -210,8 +269,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.refreshCatalog()
                 }
                 self.refreshCatalog()
-            } else if gridChanged {
-                self.overlayController?.updateCatalog(self.apps)
+            } else if gridChanged || iconScaleChanged {
+                self.overlayController?.updateCatalog(self.apps, settings: self.settings)
             }
 
             if pinchChanged {
@@ -238,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ctrl.onResetLayout = { [weak self] in
             guard let self else { return }
             self.layoutStore.resetLayout(with: self.apps, pageCapacity: self.settings.pageCapacity)
-            self.overlayController?.updateCatalog(self.apps)
+            self.overlayController?.updateCatalog(self.apps, settings: self.settings)
         }
 
         ctrl.onClosed = { [weak self] in
