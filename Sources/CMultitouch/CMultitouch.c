@@ -69,6 +69,7 @@ static float g_sensitivity = 0.22f;
 static bool g_tracking = false;
 static int g_locked_dir = 0;
 static float g_initial_spread = 0.0f;
+static float g_smoothed_spread = 0.0f;
 static float g_last_progress = 0.0f;
 static float g_last_velocity = 0.0f;
 static double g_last_emit_time = 0.0;
@@ -101,6 +102,7 @@ static void reset_tracking_state(void) {
     g_tracking = false;
     g_locked_dir = 0;
     g_initial_spread = 0.0f;
+    g_smoothed_spread = 0.0f;
     g_last_progress = 0.0f;
     g_last_velocity = 0.0f;
 }
@@ -171,6 +173,7 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         g_tracking = true;
         g_locked_dir = 0;
         g_initial_spread = spread;
+        g_smoothed_spread = spread;
         g_last_progress = 0.0f;
         g_last_velocity = 0.0f;
         g_last_emit_time = now;
@@ -181,7 +184,8 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         return;
     }
 
-    float delta = (spread - g_initial_spread) / g_initial_spread;
+    g_smoothed_spread = g_smoothed_spread * 0.45f + spread * 0.55f;
+    float delta = (g_smoothed_spread - g_initial_spread) / g_initial_spread;
     if (g_locked_dir == 0) {
         if (fabsf(delta) < 0.025f) {
             return;
@@ -195,9 +199,13 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
     float fullTravel = fmaxf(0.18f, sens * 1.85f);
 
     float raw = (g_locked_dir == LG_GESTURE_DIR_PINCH_IN) ? -delta : delta;
-    float progress = raw / fullTravel;
-    if (progress < 0.0f) progress = 0.0f;
-    if (progress > 1.0f) progress = 1.0f;
+    float norm = raw / fullTravel;
+    float progress = norm;
+    if (progress < 0.0f) {
+        progress = 0.0f;
+    } else if (progress > 1.0f) {
+        progress = 1.0f + 0.12f * tanhf((norm - 1.0f) * 1.4f);
+    }
 
     double dt = now - g_last_emit_time;
     if (dt >= 0.008 || fabsf(progress - g_last_progress) >= 0.02f) {

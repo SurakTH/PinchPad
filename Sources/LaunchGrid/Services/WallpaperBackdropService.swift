@@ -3,6 +3,9 @@ import CoreImage
 import ImageIO
 
 enum WallpaperBackdropService {
+    private static var cachedKey: String?
+    private static var cachedImage: CGImage?
+
     static func blurredWallpaper(for screen: NSScreen) -> CGImage? {
         guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
             return nil
@@ -11,6 +14,14 @@ enum WallpaperBackdropService {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
             return nil
+        }
+
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let key = "\(url.path)|\(Int64(mtime))"
+
+        if cachedKey == key, let cachedImage {
+            return cachedImage
         }
 
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
@@ -50,6 +61,12 @@ enum WallpaperBackdropService {
 
         let cropped = tuned.cropped(to: extent)
         let context = CIContext(options: [.useSoftwareRenderer: false])
-        return context.createCGImage(cropped, from: extent)
+        guard let result = context.createCGImage(cropped, from: extent) else {
+            return nil
+        }
+
+        cachedKey = key
+        cachedImage = result
+        return result
     }
 }

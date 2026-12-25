@@ -19,6 +19,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let iconSizeSlider = NSSlider(value: 1.0, minValue: 0.85, maxValue: 1.20, target: nil, action: nil)
     private let sortPopup = NSPopUpButton()
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
+    private let closeGesturePopup = NSPopUpButton()
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
     private let containersCheckbox = NSButton(checkboxWithTitle: "Scan Home container app folders (~/Library/Containers/*/Applications)", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
@@ -151,6 +152,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         pinchCheckbox.action = #selector(toggleChanged)
         root.addArrangedSubview(pinchCheckbox)
 
+        let closeRow = NSStackView()
+        closeRow.orientation = .horizontal
+        closeRow.spacing = 10
+        let closeLabel = NSTextField(labelWithString: "Close Gesture:")
+        closeLabel.font = .systemFont(ofSize: 12)
+        for mode in AppSettings.CloseGestureMode.allCases {
+            closeGesturePopup.addItem(withTitle: mode.rawValue)
+        }
+        if let idx = AppSettings.CloseGestureMode.allCases.firstIndex(of: settings.closeGestureMode) {
+            closeGesturePopup.selectItem(at: idx)
+        }
+        closeGesturePopup.target = self
+        closeGesturePopup.action = #selector(toggleChanged)
+        closeRow.addArrangedSubview(closeLabel)
+        closeRow.addArrangedSubview(closeGesturePopup)
+        root.addArrangedSubview(closeRow)
+
         let sensRow = NSStackView()
         sensRow.orientation = .horizontal
         sensRow.spacing = 10
@@ -174,7 +192,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         gestureButtonsRow.addArrangedSubview(permBtn)
         root.addArrangedSubview(gestureButtonsRow)
 
-        let tipLabel = NSTextField(wrappingLabelWithString: "Tip: To prevent macOS's built-in Apps view from opening on 4-finger pinch, open Trackpad Settings → More Gestures and disable Launchpad / Apps.")
+        let tipLabel = NSTextField(wrappingLabelWithString: "Tip: macOS does not allow apps to block its built-in Show Desktop gesture. Disable Show Desktop in Trackpad Settings → More Gestures, or set Close Gesture above to 'Pinch 4 fingers again'.")
         tipLabel.font = .systemFont(ofSize: 11)
         tipLabel.textColor = .secondaryLabelColor
         tipLabel.preferredMaxLayoutWidth = 490
@@ -304,6 +322,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleChanged() {
         settings.enableTrackpadPinch = (pinchCheckbox.state == .on)
+        let closeIdx = closeGesturePopup.indexOfSelectedItem
+        let modes = AppSettings.CloseGestureMode.allCases
+        if closeIdx >= 0 && closeIdx < modes.count {
+            settings.closeGestureMode = modes[closeIdx]
+        }
         settings.scanHomeContainers = (containersCheckbox.state == .on)
         settings.launchAtLogin = (launchAtLoginCheckbox.state == .on)
         onSettingsChanged?(settings)

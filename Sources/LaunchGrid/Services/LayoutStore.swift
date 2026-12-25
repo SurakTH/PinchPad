@@ -9,12 +9,14 @@ final class LayoutStore {
     }
 
     private(set) var state: LayoutState
+    private let shouldPersist: Bool
 
     static var fileURL: URL {
         AppSettings.supportDirectory.appendingPathComponent("layout.json")
     }
 
     init() {
+        self.shouldPersist = true
         if let data = try? Data(contentsOf: Self.fileURL),
            let decoded = try? JSONDecoder().decode(LayoutState.self, from: data) {
             self.state = decoded
@@ -23,13 +25,27 @@ final class LayoutStore {
         }
     }
 
+    init(initialState: LayoutState, persist: Bool = false) {
+        self.state = initialState
+        self.shouldPersist = persist
+    }
+
     func save() {
+        guard shouldPersist else { return }
         let fm = FileManager.default
         try? fm.createDirectory(at: AppSettings.supportDirectory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted]
         if let data = try? encoder.encode(state) {
             try? data.write(to: Self.fileURL, options: .atomic)
+        }
+    }
+
+    func setLastPageIndex(_ index: Int) {
+        let clamped = max(0, min(index, max(0, state.pages.count - 1)))
+        if state.lastPageIndex != clamped {
+            state.lastPageIndex = clamped
+            save()
         }
     }
 
@@ -311,11 +327,7 @@ final class LayoutStore {
             state.pages.append(PageItem(entries: []))
         }
 
-        var insertIndex = max(0, min(toIndex, state.pages[targetPage].entries.count))
-        if fromPage == targetPage && fromIndex < insertIndex {
-            insertIndex = max(0, insertIndex - 1)
-        }
-        insertIndex = min(insertIndex, state.pages[targetPage].entries.count)
+        let insertIndex = max(0, min(toIndex, state.pages[targetPage].entries.count))
         state.pages[targetPage].entries.insert(item, at: insertIndex)
 
         cascadeOverflow(pageCapacity: pageCapacity)

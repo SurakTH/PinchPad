@@ -137,8 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let ctrl = makeOverlayController()
                 overlayController = ctrl
                 ctrl.beginInteractiveOpen()
-            } else if spreadOut && overlayController != nil {
-                interactiveState = .closing
+            } else if overlayController != nil {
+                if settings.closeGestureMode == .spread && spreadOut {
+                    interactiveState = .closing
+                } else if settings.closeGestureMode == .pinchAgain && pinchIn {
+                    interactiveState = .closing
+                }
             }
         }
 
@@ -147,7 +151,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let vis = pinchIn ? progress : max(0, 1 - progress)
             overlayController?.applyInteractiveProgress(vis)
         case .closing:
-            let vis = spreadOut ? max(0, 1 - progress) : min(1, progress)
+            let closingActive = (settings.closeGestureMode == .spread) ? spreadOut : pinchIn
+            let vis = closingActive ? max(0, 1 - min(1, progress)) : min(1, progress)
             overlayController?.applyInteractiveProgress(vis)
         case .none:
             break
@@ -161,10 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch interactiveState {
         case .opening:
             let shouldOpen = (progress >= 0.35) || (velocity >= 1.2 && progress >= 0.14)
-            ctrl.finishInteractive(commitOpen: shouldOpen)
+            ctrl.finishInteractive(commitOpen: shouldOpen, velocity: velocity)
         case .closing:
             let shouldClose = (progress >= 0.35) || (velocity >= 1.2 && progress >= 0.14)
-            ctrl.finishInteractive(commitOpen: !shouldClose)
+            ctrl.finishInteractive(commitOpen: !shouldClose, velocity: velocity)
         case .none:
             break
         }

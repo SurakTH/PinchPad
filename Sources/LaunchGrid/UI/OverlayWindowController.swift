@@ -20,7 +20,6 @@ final class OverlayWindowController: NSWindowController {
     private let searchBar = SearchBarView()
     private let gridView: PaginatedGridView
     private let pageDots = PageDotsView()
-    private var mirrorDock: MirrorDockView?
     private var folderModal: FolderModalView?
 
     private var keyMonitor: Any?
@@ -68,43 +67,6 @@ final class OverlayWindowController: NSWindowController {
         }
     }
 
-    static func isSystemDockVisible(on screen: NSScreen) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
-            return (screen.visibleFrame.minY - screen.frame.minY) >= 10
-        }
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let qzMinX = screen.frame.minX
-        let qzMaxX = screen.frame.maxX
-        let qzBottom = primaryHeight - screen.frame.minY
-
-        var hasVisibleDockBar = false
-        var hasFullScreenApp = false
-
-        for info in list {
-            let owner = info[kCGWindowOwnerName as String] as? String ?? ""
-            let layer = info[kCGWindowLayer as String] as? Int ?? 0
-            guard let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
-                continue
-            }
-
-            let intersectsX = (rect.maxX > qzMinX) && (rect.minX < qzMaxX)
-            guard intersectsX else { continue }
-
-            if owner == "Dock" && layer == 20 {
-                if rect.width > 40 && rect.height >= 20 && rect.height <= 200 &&
-                   rect.minY < qzBottom - 16 && rect.maxY <= qzBottom + 8 {
-                    hasVisibleDockBar = true
-                }
-            } else if layer == 0 && !["Dock", "Window Server", "Wallpaper", "LaunchGrid"].contains(owner) {
-                if rect.width >= screen.frame.width - 2 && rect.height >= screen.frame.height - 2 {
-                    hasFullScreenApp = true
-                }
-            }
-        }
-        return hasVisibleDockBar && !hasFullScreenApp
-    }
-
     private static func screenUnderMouse() -> NSScreen {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
@@ -127,6 +89,7 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(backdropView)
 
+        searchBar.wantsLayer = true
         searchBar.translatesAutoresizingMaskIntoConstraints = false
         searchBar.onQueryChanged = { [weak self] q in
             guard let self else { return }
@@ -195,10 +158,10 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
-        let needsMirrorDock = !Self.isSystemDockVisible(on: screen)
         let systemDockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let dotsBottomInset = max(22, systemDockHeight + 12)
 
-        var constraints: [NSLayoutConstraint] = [
+        NSLayoutConstraint.activate([
             backdropView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             backdropView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
             backdropView.topAnchor.constraint(equalTo: rootContainer.topAnchor),
@@ -209,6 +172,7 @@ final class OverlayWindowController: NSWindowController {
             searchBar.widthAnchor.constraint(equalToConstant: 260),
             searchBar.heightAnchor.constraint(equalToConstant: 34),
 
+            pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -dotsBottomInset),
             pageDots.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
             pageDots.heightAnchor.constraint(equalToConstant: 14),
 
@@ -216,32 +180,8 @@ final class OverlayWindowController: NSWindowController {
             gridView.bottomAnchor.constraint(equalTo: pageDots.topAnchor, constant: -8),
             gridView.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             gridView.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor)
-        ]
+        ])
 
-        if needsMirrorDock {
-            let dock = MirrorDockView(maxWidth: screen.frame.width - 48)
-            dock.translatesAutoresizingMaskIntoConstraints = false
-            dock.onLaunchApp = { [weak self] url in
-                self?.launchURL(url)
-            }
-            dock.onDismissRequested = { [weak self] in
-                self?.dismiss(launchedApp: false)
-            }
-            rootContainer.addSubview(dock)
-            mirrorDock = dock
-
-            constraints.append(contentsOf: [
-                dock.centerXAnchor.constraint(equalTo: rootContainer.centerXAnchor),
-                dock.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -10),
-                pageDots.bottomAnchor.constraint(equalTo: dock.topAnchor, constant: -10)
-            ])
-        } else {
-            constraints.append(
-                pageDots.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor, constant: -(systemDockHeight + 12))
-            )
-        }
-
-        NSLayoutConstraint.activate(constraints)
         rootContainer.layoutSubtreeIfNeeded()
 
         gridView.reload(
@@ -253,7 +193,7 @@ final class OverlayWindowController: NSWindowController {
         )
     }
 
-    // MARK: - Interactive macOS 15 Pinch & Spread Transitions
+    // MARK: - Apple macOS 15 Decoupled Interactive Pinch & Spread
 
     func beginInteractiveOpen() {
         guard let panel = window else { return }
@@ -269,24 +209,40 @@ final class OverlayWindowController: NSWindowController {
         panel.orderFront(nil)
     }
 
-    func applyInteractiveProgress(_ visibility: CGFloat) {
+    func applyInteractiveProgress(_ rawProgress: CGFloat) {
         guard !isClosing else { return }
-        let v = max(0, min(1, visibility))
+        let v = max(0, min(1, rawProgress))
+        let overshoot = max(0, rawProgress - 1.0)
         currentVisibility = v
-        let scale = 1.22 - 0.22 * v
+
+        let backdropAlpha = pow(v, 0.72)
+        let t = max(0, min(1, (v - 0.04) / 0.86))
+        let uiAlpha = t * t * (3.0 - 2.0 * t)
+        let gridScale = (1.0 + 0.26 * pow(1.0 - v, 1.35)) - (overshoot * 0.22)
+        let searchScale = (1.0 + 0.08 * (1.0 - v)) - (overshoot * 0.06)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        rootContainer.alphaValue = v
+        rootContainer.alphaValue = 1.0
+        backdropView.alphaValue = backdropAlpha
+        gridView.alphaValue = uiAlpha
+        searchBar.alphaValue = uiAlpha
+        pageDots.alphaValue = uiAlpha
+
         if let layer = gridView.layer {
             layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
             layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
-            layer.transform = CATransform3DMakeScale(scale, scale, 1.0)
+            layer.transform = CATransform3DMakeScale(gridScale, gridScale, 1.0)
+        }
+        if let sLayer = searchBar.layer {
+            sLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            sLayer.position = CGPoint(x: searchBar.frame.midX, y: searchBar.frame.midY)
+            sLayer.transform = CATransform3DMakeScale(searchScale, searchScale, 1.0)
         }
         CATransaction.commit()
     }
 
-    func finishInteractive(commitOpen: Bool) {
+    func finishInteractive(commitOpen: Bool, velocity: CGFloat = 0) {
         guard !isClosing, let panel = window else { return }
         if commitOpen {
             currentVisibility = 1.0
@@ -294,29 +250,49 @@ final class OverlayWindowController: NSWindowController {
             panel.makeFirstResponder(nil)
             NSApp.activate(ignoringOtherApps: true)
 
+            let initVel = max(-10, min(10, abs(velocity) * 2.5))
+
             if let layer = gridView.layer {
                 let currentScale = (layer.presentation()?.value(forKeyPath: "transform.scale") as? CGFloat)
-                    ?? (1.22 - 0.22 * currentVisibility)
+                    ?? (1.0 + 0.26 * pow(1.0 - currentVisibility, 1.35))
                 layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
                 layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
                 let spring = CASpringAnimation(keyPath: "transform.scale")
                 spring.fromValue = currentScale
                 spring.toValue = 1.0
+                spring.initialVelocity = initVel
                 spring.damping = 24
-                spring.stiffness = 380
-                spring.mass = 0.8
+                spring.stiffness = 360
+                spring.mass = 0.85
                 spring.duration = spring.settlingDuration
                 layer.transform = CATransform3DIdentity
                 layer.add(spring, forKey: "commitScale")
             }
 
+            if let sLayer = searchBar.layer {
+                sLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                sLayer.position = CGPoint(x: searchBar.frame.midX, y: searchBar.frame.midY)
+                let sSpring = CASpringAnimation(keyPath: "transform.scale")
+                sSpring.fromValue = (sLayer.presentation()?.value(forKeyPath: "transform.scale") as? CGFloat) ?? 1.04
+                sSpring.toValue = 1.0
+                sSpring.damping = 24
+                sSpring.stiffness = 360
+                sSpring.duration = sSpring.settlingDuration
+                sLayer.transform = CATransform3DIdentity
+                sLayer.add(sSpring, forKey: "commitSearchScale")
+            }
+
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
+                ctx.duration = 0.18
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                rootContainer.animator().alphaValue = 1.0
+                backdropView.animator().alphaValue = 1.0
+                gridView.animator().alphaValue = 1.0
+                searchBar.animator().alphaValue = 1.0
+                pageDots.animator().alphaValue = 1.0
             }
         } else {
-            dismiss(launchedApp: false, targetZoomOut: 1.22)
+            let duration = max(0.10, min(0.18, 0.16 * max(0.3, currentVisibility)))
+            dismiss(launchedApp: false, targetZoomOut: 1.24, duration: duration)
         }
     }
 
@@ -331,7 +307,10 @@ final class OverlayWindowController: NSWindowController {
         NSApp.presentationOptions = [.autoHideMenuBar]
         currentVisibility = 1.0
 
-        rootContainer.alphaValue = 0
+        backdropView.alphaValue = 0
+        gridView.alphaValue = 0
+        searchBar.alphaValue = 0
+        pageDots.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -340,24 +319,27 @@ final class OverlayWindowController: NSWindowController {
             layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
             layer.position = CGPoint(x: gridView.frame.midX, y: gridView.frame.midY)
             let spring = CASpringAnimation(keyPath: "transform.scale")
-            spring.fromValue = 1.16
+            spring.fromValue = 1.18
             spring.toValue = 1.0
             spring.damping = 24
-            spring.stiffness = 380
-            spring.mass = 0.8
+            spring.stiffness = 360
+            spring.mass = 0.85
             spring.duration = spring.settlingDuration
             layer.transform = CATransform3DIdentity
             layer.add(spring, forKey: "openScale")
         }
 
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
+            ctx.duration = 0.18
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            rootContainer.animator().alphaValue = 1.0
+            backdropView.animator().alphaValue = 1.0
+            gridView.animator().alphaValue = 1.0
+            searchBar.animator().alphaValue = 1.0
+            pageDots.animator().alphaValue = 1.0
         }
     }
 
-    func dismiss(launchedApp: Bool, targetZoomOut: CGFloat = 1.16) {
+    func dismiss(launchedApp: Bool, targetZoomOut: CGFloat = 1.18, duration: TimeInterval = 0.15) {
         guard !isClosing, let panel = window else { return }
         isClosing = true
         currentVisibility = 0.0
@@ -375,16 +357,19 @@ final class OverlayWindowController: NSWindowController {
             let anim = CABasicAnimation(keyPath: "transform.scale")
             anim.fromValue = layer.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
             anim.toValue = targetZoomOut
-            anim.duration = 0.14
+            anim.duration = duration
             anim.timingFunction = CAMediaTimingFunction(name: .easeIn)
             layer.transform = CATransform3DMakeScale(targetZoomOut, targetZoomOut, 1.0)
             layer.add(anim, forKey: "closeScale")
         }
 
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.14
+            ctx.duration = duration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            rootContainer.animator().alphaValue = 0
+            backdropView.animator().alphaValue = 0
+            gridView.animator().alphaValue = 0
+            searchBar.animator().alphaValue = 0
+            pageDots.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self else { return }
             NSApp.presentationOptions = self.savedPresentationOptions
@@ -413,10 +398,7 @@ final class OverlayWindowController: NSWindowController {
     }
 
     private func launchApp(_ app: AppItem) {
-        launchURL(URL(fileURLWithPath: app.path))
-    }
-
-    private func launchURL(_ url: URL) {
+        let url = URL(fileURLWithPath: app.path)
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in }

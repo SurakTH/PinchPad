@@ -278,8 +278,8 @@ final class AppTileView: NSView {
         )
         if !isDragging && dist > 6 {
             isDragging = true
-            isHidden = true
             onDragBegan?(self, event)
+            alphaValue = 0.0
         } else if isDragging {
             onDragMoved?(event)
         }
@@ -289,7 +289,7 @@ final class AppTileView: NSView {
         animateScale(1.0)
         if isDragging {
             isDragging = false
-            isHidden = false
+            alphaValue = 1.0
             onDragEnded?(event)
         } else if mouseDownEvent != nil {
             let pt = convert(event.locationInWindow, from: nil)

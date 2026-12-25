@@ -6,10 +6,11 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
 
 - **Authentic Apple Launchpad Look & Feel**:
   - Softly blurred real Desktop wallpaper backdrop (`CoreImage` + dark adaptive scrim) with dark translucent glass controls.
-  - Preserves the **macOS Dock** at the bottom on Desktop Spaces, and automatically shows a **Liquid Glass Mirror Dock** (pinned + running apps) when opened over a **Full-Screen app Space**.
+  - Preserves the **macOS Dock** at the bottom on Desktop Spaces while auto-hiding the top Menu Bar during overlay display.
   - Large **104–112 pt** icons (adjustable `85%–120%` in Settings) with crisp **256×256 Retina** disk-cached thumbnails, subtle understated centered Search bar, and clean floating page dots.
-  - Uses Apple's native `NSGlassEffectView` (`effectIsInteractive` on macOS 27) and `NSGlassEffectContainerView` for folder tiles, modals, and Mirror Dock.
-- **Real-Time macOS 15 Pinch & Spread Animation**: Pinch in with 4 fingers to smoothly zoom and fade LaunchGrid in 1:1 with your fingers; spread 4 fingers, press `Esc`, or click empty space to close.
+  - Uses Apple's native `NSGlassEffectView` (`effectIsInteractive` on macOS 27) for search and folder modals.
+- **Real-Time macOS 15 Pinch & Spread Animation**: Pinch in with 4 fingers to smoothly zoom and fade LaunchGrid in 1:1 with your fingers. Choose in Settings whether to close by spreading 4 fingers or pinching 4 fingers again (to avoid triggering macOS's built-in Show Desktop gesture).
+- **Remembers Your Last Page**: Automatically reopens to the exact page you were viewing before closing.
 - **Ultra-Low Memory Footprint (8 GB RAM Friendly)**: Keeps only lightweight app metadata in memory while idle (~19 MB). The overlay window, blurred wallpaper texture, GPU layers, and icon thumbnails are allocated on demand and freed immediately upon closing.
 - **Dock & Menu Bar Integration**: Click the Dock icon to toggle LaunchGrid, or use the Menu Bar icon to inspect live `phys_footprint` memory usage, toggle Launch at Login, or open Settings.
 - **Full Grid & Folder Management**:
@@ -49,7 +50,7 @@ To create a distributable `.dmg` installer:
 ## Permissions & Avoiding Double-Trigger on 4-Finger Pinch
 
 1. If macOS restricts multitouch event monitoring on first launch, open **System Settings → Privacy & Security**, grant access to **LaunchGrid** under **Input Monitoring** (and **Accessibility** if prompted), then relaunch `LaunchGrid.app`.
-2. To prevent macOS's built-in `Apps.app` gesture from opening simultaneously with LaunchGrid, open **LaunchGrid Settings** from the Menu Bar and click **Open Trackpad Settings…** → **More Gestures**, then disable the Launchpad / Apps pinch gesture.
+2. macOS does not allow third-party apps to block its built-in **Show Desktop** or **Apps** trackpad gestures. Open **LaunchGrid Settings** → **Open Trackpad Settings…** → **More Gestures** to disable them if desired, or set **Close Gesture** in LaunchGrid Settings to **Pinch 4 fingers again to close**.
 
 ## License
 

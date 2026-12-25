@@ -53,6 +53,7 @@ final class PaginatedGridView: NSView {
 
     init(frame: NSRect, layoutStore: LayoutStore) {
         self.layoutStore = layoutStore
+        self.currentPage = max(0, min(layoutStore.state.lastPageIndex, max(0, layoutStore.state.pages.count - 1)))
         super.init(frame: frame)
         setup()
     }
@@ -95,6 +96,9 @@ final class PaginatedGridView: NSView {
 
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            if searchResults != nil {
+                currentPage = max(0, min(layoutStore.state.lastPageIndex, max(0, layoutStore.state.pages.count - 1)))
+            }
             searchResults = nil
         } else {
             searchResults = fuzzyFilter(apps: apps, query: trimmed)
@@ -311,6 +315,9 @@ final class PaginatedGridView: NSView {
     func goToPage(_ page: Int, animated: Bool = true) {
         let clamped = max(0, min(page, totalPages - 1))
         currentPage = clamped
+        if searchResults == nil {
+            layoutStore.setLastPageIndex(currentPage)
+        }
         swipeOffsetX = 0
         lastSwipeDeltaX = 0
         layoutPageViews(animated: animated)
@@ -611,6 +618,7 @@ final class PaginatedGridView: NSView {
         dragGhostView = nil
 
         let source = draggedTile
+        source?.alphaValue = 1.0
         draggedTile = nil
         guard source != nil else { return }
 
@@ -625,15 +633,11 @@ final class PaginatedGridView: NSView {
             return
         }
 
-        let targetIndex = (currentPage == dragSourcePage && previewSlot > dragSourceIndex)
-            ? previewSlot + 1
-            : previewSlot
-
         layoutStore.moveEntry(
             fromPage: dragSourcePage,
             fromIndex: dragSourceIndex,
             toPage: currentPage,
-            toIndex: targetIndex,
+            toIndex: previewSlot,
             pageCapacity: columns * rows
         )
         onLayoutMutated?()
