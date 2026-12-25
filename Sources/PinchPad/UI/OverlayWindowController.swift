@@ -279,6 +279,7 @@ final class OverlayWindowController: NSWindowController {
         if !searchBar.query.isEmpty {
             searchBar.clear()
         }
+        gridView.clearSelection()
         closeFolderModal(animated: false)
         CATransaction.begin()
         CATransaction.setDisableActions(true)

@@ -73,7 +73,7 @@ final class AppTileView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let dropHighlightRing = NSView()
 
-    private var squircleView: NSVisualEffectView?
+    private var squircleView: NSView?
 
     private var mouseDownEvent: NSEvent?
     private var isDragging = false
@@ -202,17 +202,14 @@ final class AppTileView: NSView {
         case .folder(let folder, let apps):
             titleLabel.stringValue = folder.name
             let corner = floor(iconSize * 0.225)
-            let squircle = NSVisualEffectView(frame: iconContainer.bounds)
-            squircle.appearance = NSAppearance(named: .darkAqua)
-            squircle.material = .hudWindow
-            squircle.blendingMode = .withinWindow
-            squircle.state = .active
+            let squircle = NSView(frame: iconContainer.bounds)
             squircle.wantsLayer = true
             squircle.layer?.cornerRadius = corner
+            squircle.layer?.cornerCurve = .continuous
             squircle.layer?.masksToBounds = true
-            squircle.layer?.borderWidth = 0.5
-            squircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
-            squircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+            squircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
+            squircle.layer?.borderWidth = 0.75
+            squircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
             squircle.autoresizingMask = [.width, .height]
             squircle.autoresizesSubviews = true
 

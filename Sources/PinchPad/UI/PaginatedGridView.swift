@@ -53,6 +53,8 @@ final class PaginatedGridView: NSView {
     private let rightEdgeChevron = NSImageView()
 
     private var bgMouseDownPoint: NSPoint?
+    private var mouseTrackingArea: NSTrackingArea?
+    private var keyboardNavMouseOrigin: NSPoint?
 
     init(frame: NSRect, layoutStore: LayoutStore) {
         self.layoutStore = layoutStore
@@ -396,9 +398,47 @@ final class PaginatedGridView: NSView {
         }
     }
 
+    func clearSelection() {
+        keyboardNavMouseOrigin = nil
+        guard selectedIndex != nil else { return }
+        selectedIndex = nil
+        updateSelectionUI()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let mouseTrackingArea {
+            removeTrackingArea(mouseTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        mouseTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard selectedIndex != nil, searchResults == nil else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        if let origin = keyboardNavMouseOrigin {
+            if hypot(pt.x - origin.x, pt.y - origin.y) > 4.0 {
+                clearSelection()
+            }
+        } else {
+            keyboardNavMouseOrigin = pt
+        }
+    }
+
     func moveSelection(dx: Int, dy: Int) {
         let pageTiles = tiles(onPage: currentPage)
         guard !pageTiles.isEmpty else { return }
+
+        if let win = window {
+            keyboardNavMouseOrigin = convert(win.mouseLocationOutsideOfEventStream, from: nil)
+        }
 
         let current = selectedIndex ?? 0
         var next = current + dx + dy * columns
@@ -526,6 +566,9 @@ final class PaginatedGridView: NSView {
     // MARK: - Apple-Style Live Reordering Drag & Drop
 
     private func beginDrag(tile: AppTileView, event: NSEvent) {
+        if searchResults == nil {
+            clearSelection()
+        }
         draggedTile = tile
         dragSourcePage = tile.pageIndex
         dragSourceIndex = tile.entryIndex
@@ -744,6 +787,9 @@ final class PaginatedGridView: NSView {
     // MARK: - Background Click
 
     override func mouseDown(with event: NSEvent) {
+        if searchResults == nil {
+            clearSelection()
+        }
         bgMouseDownPoint = convert(event.locationInWindow, from: nil)
     }
 
