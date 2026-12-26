@@ -447,11 +447,18 @@ final class LayoutStore {
     }
 
     func unhideApp(appID: String, pageCapacity: Int) {
-        state.hiddenAppIDs.remove(appID)
-        if state.pages.isEmpty {
-            state.pages.append(PageItem(entries: [.app(appID)]))
-        } else {
-            state.pages[state.pages.count - 1].entries.append(.app(appID))
+        unhideApps([appID], pageCapacity: pageCapacity)
+    }
+
+    func unhideApps(_ appIDs: [String], pageCapacity: Int) {
+        guard !appIDs.isEmpty else { return }
+        for appID in appIDs {
+            state.hiddenAppIDs.remove(appID)
+            if state.pages.isEmpty {
+                state.pages.append(PageItem(entries: [.app(appID)]))
+            } else {
+                state.pages[state.pages.count - 1].entries.append(.app(appID))
+            }
         }
         cascadeOverflow(pageCapacity: pageCapacity)
         save()

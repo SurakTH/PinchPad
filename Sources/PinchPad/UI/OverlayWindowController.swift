@@ -276,9 +276,6 @@ final class OverlayWindowController: NSWindowController {
         if let screen {
             backdropView.configure(for: screen)
         }
-        if !searchBar.query.isEmpty {
-            searchBar.clear()
-        }
         gridView.clearSelection()
         closeFolderModal(animated: false)
         CATransaction.begin()
@@ -309,6 +306,11 @@ final class OverlayWindowController: NSWindowController {
         panel.contentView?.layoutSubtreeIfNeeded()
         setGridRasterized(true)
         applyInteractiveProgress(0.0)
+    }
+
+    func beginInteractiveClose() {
+        guard !isClosing, isPresented else { return }
+        setGridRasterized(true)
     }
 
     func applyInteractiveProgress(_ rawProgress: CGFloat) {
@@ -453,6 +455,9 @@ final class OverlayWindowController: NSWindowController {
             self.setGridRasterized(false)
             NSApp.presentationOptions = self.savedPresentationOptions
             panel.orderOut(nil)
+            if !self.searchBar.query.isEmpty {
+                self.searchBar.clear()
+            }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             self.gridView.layer?.transform = CATransform3DIdentity

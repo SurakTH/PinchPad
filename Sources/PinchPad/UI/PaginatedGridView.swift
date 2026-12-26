@@ -133,6 +133,19 @@ final class PaginatedGridView: NSView {
         reorderDwellTimer = nil
         edgeTurnTimer?.invalidate()
         edgeTurnTimer = nil
+        lastEdgeDirection = 0
+        pendingReorderSlot = nil
+        leftEdgeChevron.alphaValue = 0
+        rightEdgeChevron.alphaValue = 0
+        pendingFolderTarget?.isDropTargetHighlighted = false
+        pendingFolderTarget = nil
+        dragGhostView?.removeFromSuperview()
+        dragGhostView = nil
+        if let dragged = draggedTile {
+            dragged.alphaValue = 1.0
+            draggedTile = nil
+            layoutPageViews(animated: false)
+        }
     }
 
     private func fuzzyFilter(apps: [AppItem], query: String) -> [AppItem] {
@@ -419,7 +432,11 @@ final class PaginatedGridView: NSView {
             keyboardNavMouseOrigin = convert(win.mouseLocationOutsideOfEventStream, from: nil)
         }
 
-        let current = selectedIndex ?? 0
+        guard let current = selectedIndex else {
+            selectedIndex = 0
+            updateSelectionUI()
+            return
+        }
         var next = current + dx + dy * columns
         if next < 0 {
             if currentPage > 0 && dx < 0 {

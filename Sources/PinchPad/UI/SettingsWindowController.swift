@@ -10,6 +10,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onAutoOrganize: (() -> Void)?
     var onResetLayout: (() -> Void)?
     var onUnhideApp: ((String) -> Void)?
+    var onUnhideAllApps: (([String]) -> Void)?
     var onClosed: (() -> Void)?
 
     private var settings: AppSettings
@@ -427,9 +428,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func unhideAllTapped(_ sender: NSButton) {
-        for app in hiddenApps {
-            onUnhideApp?(app.id)
-        }
+        onUnhideAllApps?(hiddenApps.map(\.id))
         for btn in hiddenRestoreButtons {
             btn.isEnabled = false
             btn.title = "Restored"

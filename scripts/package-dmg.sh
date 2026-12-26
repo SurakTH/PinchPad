@@ -9,7 +9,7 @@ if [[ ! -d "dist/PinchPad.app" ]]; then
 fi
 
 ARCH="$(uname -m)"
-DMG_PATH="dist/PinchPad-1.0.0-${ARCH}.dmg"
+DMG_PATH="dist/PinchPad-1.0.1-${ARCH}.dmg"
 STAGE_DIR="dist/dmg-stage"
 
 rm -rf "$STAGE_DIR" "$DMG_PATH"

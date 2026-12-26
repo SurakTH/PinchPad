@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var statusItem: NSStatusItem?
+    private var openMenuItem: NSMenuItem?
     private var memoryMenuItem: NSMenuItem?
     private var gestureMenuItem: NSMenuItem?
     private var loginMenuItem: NSMenuItem?
@@ -121,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openItem.target = self
         openItem.image = NSImage(systemSymbolName: "square.grid.3x3", accessibilityDescription: nil)
         menu.addItem(openItem)
+        openMenuItem = openItem
 
         menu.addItem(.separator())
 
@@ -166,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        openMenuItem?.title = isOverlayVisible ? "Close PinchPad" : "Open PinchPad"
         let stateLabel = isOverlayVisible ? "Open" : "Idle"
         memoryMenuItem?.title = "Memory: \(MemoryMonitor.formattedFootprint()) (\(stateLabel))"
         gestureMenuItem?.title = gestureManager.currentStatus().displayText
@@ -206,8 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else if isOverlayVisible {
                 if settings.closeGestureMode == .spread && spreadOut {
                     interactiveState = .closing
+                    overlayController?.beginInteractiveClose()
                 } else if settings.closeGestureMode == .pinchAgain && pinchIn {
                     interactiveState = .closing
+                    overlayController?.beginInteractiveClose()
                 }
             }
         }
@@ -461,6 +466,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ctrl.onUnhideApp = { [weak self] appID in
                 guard let self else { return }
                 self.layoutStore.unhideApp(appID: appID, pageCapacity: self.settings.pageCapacity)
+                self.refreshCatalog()
+            }
+
+            ctrl.onUnhideAllApps = { [weak self] appIDs in
+                guard let self else { return }
+                self.layoutStore.unhideApps(appIDs, pageCapacity: self.settings.pageCapacity)
                 self.refreshCatalog()
             }
 

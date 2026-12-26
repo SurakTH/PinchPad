@@ -54,7 +54,7 @@ brew install --cask SurakTH/pinchpad/pinchpad
 
 ### Direct Download (`.dmg`)
 
-Download `PinchPad-1.0.0-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
+Download `PinchPad-1.0.1-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
 
 > **First-Launch Trust (Gatekeeper):** Because PinchPad is open-source and ad-hoc signed without a paid Apple Developer ID certificate, macOS may show a Gatekeeper notice on first launch. You can allow it natively in **System Settings → Privacy & Security → Open Anyway**, or build from source below.
 
