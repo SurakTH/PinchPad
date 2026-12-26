@@ -20,7 +20,7 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
 
 - **Authentic Apple Launchpad Look & Feel**:
   - Softly blurred real Desktop wallpaper backdrop using **`Accelerate` (`vImage`)** tent blur + color matrix prewarmed off the main thread (zero `CoreImage` / Metal RAM overhead).
-  - Adapts automatically to **all Dock sizes & positions** (Bottom, Left, Right, Auto-Hide) and **MacBook Notches**, while auto-hiding the top Menu Bar during overlay display.
+  - Adapts automatically to **all Dock sizes & positions** (Bottom, Left, Right, Auto-Hide), **Menu Bar height**, and **MacBook Notches**, with an optional **Hide Menu Bar & Dock (Full-Screen Cover)** mode in Settings.
   - Large **104–112 pt** icons (adjustable `85%–120%` in Settings) with crisp **224×224 Retina** `CGImage` thumbnails, FNV-1a cache keys, GPU layer rasterization during zoom, direct frame layout, lazy page building, and Apple continuous squircle folder icons.
   - Native **`NSGlassEffectView`** (`effectIsInteractive` on macOS 27) for the centered Search capsule and scrollable folder modals.
 - **Real-Time macOS 15 Pinch & Spread Animation**:
@@ -30,15 +30,16 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
 - **Full-Screen Space Native (`LSUIElement`)**:
   - Clicking the pinned Dock icon or Menu Bar icon opens PinchPad directly over the active Desktop **or Full-Screen app Space** without jumping back to Desktop.
   - Stays out of `⌘ + Tab` and auto-dismisses cleanly when switching apps or swiping Spaces.
-- **Ultra-Low Memory Footprint (~16 MB Idle, < 1 ms Re-Open)**:
-  - Uses a **60-second Warm Pool**: keeps the overlay window warm for 60 seconds after closing for instant `< 1 ms` re-opens, then automatically tears it down to drop idle `phys_footprint` back to ~16 MB.
+- **Ultra-Low Memory Footprint (~10–15 MB Idle, < 1 ms Re-Open)**:
+  - Uses a **60-second Warm Pool** + **On-Demand Neighbor Page Population**: keeps the overlay window warm for 60 seconds after closing for instant `< 1 ms` re-opens, then automatically tears it down to drop idle `phys_footprint` back to ~10–15 MB.
   - Zero-leak `Info.plist` scanning on a background queue (no permanent `CFBundle` cache retention) and automatic current-page icon cache trimming.
-- **Full Grid, Folder & Keyboard Management**:
-  - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination and **Remembers Your Last Page**.
-  - Type-anywhere instant fuzzy search (searches apps both inside and outside folders).
+- **Full Grid, Folder, Mouse & Keyboard Management**:
+  - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination, **Mouse Wheel Vertical Scroll** page-switching (works with standard mice & smooth-scroll tools, configurable in Settings), and **Remembers Your Last Page**.
+  - Optional **Global Keyboard Shortcut** (off by default; record any custom combo or Function key like `F4` or `⌥+Space` in Settings — powered by Carbon HotKey with 0% CPU and no extra permissions).
+  - Type-anywhere instant fuzzy search (searches apps both inside and outside folders) with configurable **Search `←` / `→` Arrow Keys** (navigate apps directly or move text cursor; `⌥+←/→` always edits text).
   - Anti-dodge drag & drop with ghost-icon overlap folder creation, reorder dwell, screen-edge page turning (including creating new pages), inline folder renaming, scrollable large folders, and dragging apps out of folders.
   - Arrow-key navigation that automatically clears the selection pill when you move the mouse.
-  - Built-in **Sort & Organize** tools in Settings (`Name A → Z`, `Name Z → A`, `Apple Apps First`, `Recently Installed / Updated`, and `Auto-Organize into Folders`).
+  - Built-in **Sort & Organize** tools in Settings (`Name A → Z`, `Name Z → A`, `Apple Apps First`, `Recently Installed / Updated`, and `Auto-Organize into Folders`), plus manual **Check for Updates…** in the Menu Bar.
   - Discovers apps across `/Applications`, `/Applications/Utilities`, `/System/Applications`, `/System/Applications/Utilities` (grouped into `"Other"` on first launch), `~/Applications`, `~/Library/Containers/*/Applications`, and user-defined Additional App Folders.
 - **Multi-Monitor Aware**: Automatically opens on the screen where your mouse cursor is located, with per-display wallpaper caching.
 
@@ -54,7 +55,7 @@ brew install --cask SurakTH/pinchpad/pinchpad
 
 ### Direct Download (`.dmg`)
 
-Download `PinchPad-1.0.1-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
+Download `PinchPad-1.1.0-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
 
 > **First-Launch Trust (Gatekeeper):** Because PinchPad is open-source and ad-hoc signed without a paid Apple Developer ID certificate, macOS may show a Gatekeeper notice on first launch. You can allow it natively in **System Settings → Privacy & Security → Open Anyway**, or build from source below.
 
@@ -86,14 +87,15 @@ To create a distributable `.dmg` installer:
 
 ## Privacy & Permissions
 
-PinchPad runs **100% offline** with zero telemetry, analytics, or network requests.
+PinchPad runs **100% offline by default** with zero telemetry, analytics, or background network requests.
 
 | Permission / System Item | Requested? | Why / Notes |
 | :--- | :--- | :--- |
-| **Input Monitoring** | Optional (for 4-finger pinch) | Needed only for reading trackpad multi-touch pinch/spread frames. Dock & Menu Bar triggers work without it. |
+| **Input Monitoring** | Optional (for 4-finger pinch) | Needed only for reading trackpad multi-touch pinch/spread frames. Dock, Menu Bar, and Global Keyboard Shortcut triggers work without it. |
 | **Login Item (`LaunchAgent`)** | Optional (toggleable) | Creates `~/Library/LaunchAgents/com.local.pinchpad.plist` when **Launch at Login** is enabled. |
+| **Manual Update Check** | Opt-in only (Menu Bar click) | Clicking **Check for Updates…** queries GitHub Releases API once via an ephemeral session; PinchPad never checks automatically in the background. |
 | **Screen Recording** | **Never** | Reads your wallpaper image file directly via `NSWorkspace.desktopImageURL` instead of capturing the screen. |
-| **Network / Camera / Mic / Full Disk Access** | **Never** | Not used anywhere in the codebase. |
+| **Camera / Mic / Full Disk Access / Accessibility** | **Never** | Not used anywhere in the codebase. |
 
 ### Trackpad Gesture Tips
 

@@ -17,6 +17,12 @@ struct AppSettings: Codable {
         case off = "Off (horizontal swipe only)"
     }
 
+    struct GlobalShortcut: Codable, Equatable {
+        var keyCode: UInt32
+        var carbonModifiers: UInt32
+        var displayString: String
+    }
+
     var columns: Int = 7
     var rows: Int = 5
     var iconScale: Double = 1.0
@@ -26,6 +32,7 @@ struct AppSettings: Codable {
     var pinchSensitivity: Float = 0.22
     var searchArrowKeyMode: SearchArrowKeyMode = .navigateApps
     var verticalScrollPageMode: VerticalScrollPageMode = .mouseWheelOnly
+    var globalShortcut: GlobalShortcut? = nil
     var scanHomeContainers: Bool = true
     var customFolders: [String] = []
     var launchAtLogin: Bool = true
@@ -40,6 +47,7 @@ struct AppSettings: Codable {
         case pinchSensitivity
         case searchArrowKeyMode
         case verticalScrollPageMode
+        case globalShortcut
         case scanHomeContainers
         case customFolders
         case launchAtLogin
@@ -58,6 +66,7 @@ struct AppSettings: Codable {
         pinchSensitivity = try c.decodeIfPresent(Float.self, forKey: .pinchSensitivity) ?? 0.22
         searchArrowKeyMode = try c.decodeIfPresent(SearchArrowKeyMode.self, forKey: .searchArrowKeyMode) ?? .navigateApps
         verticalScrollPageMode = try c.decodeIfPresent(VerticalScrollPageMode.self, forKey: .verticalScrollPageMode) ?? .mouseWheelOnly
+        globalShortcut = try c.decodeIfPresent(GlobalShortcut.self, forKey: .globalShortcut)
         scanHomeContainers = try c.decodeIfPresent(Bool.self, forKey: .scanHomeContainers) ?? true
         customFolders = try c.decodeIfPresent([String].self, forKey: .customFolders) ?? []
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true

@@ -11,6 +11,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onResetLayout: (() -> Void)?
     var onUnhideApp: ((String) -> Void)?
     var onUnhideAllApps: (([String]) -> Void)?
+    var onShortcutRecordingChanged: ((Bool) -> Void)?
     var onClosed: (() -> Void)?
 
     private var settings: AppSettings
@@ -29,6 +30,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
     private let searchArrowPopup = NSPopUpButton()
     private let verticalScrollPopup = NSPopUpButton()
+    private let shortcutRecordButton = NSButton(title: "", target: nil, action: nil)
+    private let shortcutClearButton = NSButton(title: "Clear", target: nil, action: nil)
+    private var isRecordingShortcut = false
+    private var shortcutKeyMonitor: Any?
     private let containersCheckbox = NSButton(checkboxWithTitle: "Scan Home container app folders (~/Library/Containers/*/Applications)", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
     private let customFoldersStack = NSStackView()
@@ -57,6 +62,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        stopRecordingShortcut()
     }
 
     private func setupUI() {
@@ -251,6 +260,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         verticalScrollRow.addArrangedSubview(verticalScrollLabel)
         verticalScrollRow.addArrangedSubview(verticalScrollPopup)
         root.addArrangedSubview(verticalScrollRow)
+
+        let shortcutRow = NSStackView()
+        shortcutRow.orientation = .horizontal
+        shortcutRow.spacing = 10
+        let shortcutLabel = NSTextField(labelWithString: "Global Shortcut:")
+        shortcutLabel.font = .systemFont(ofSize: 12)
+        shortcutRecordButton.target = self
+        shortcutRecordButton.action = #selector(recordShortcutTapped)
+        shortcutClearButton.target = self
+        shortcutClearButton.action = #selector(clearShortcutTapped)
+        refreshShortcutUI()
+        shortcutRow.addArrangedSubview(shortcutLabel)
+        shortcutRow.addArrangedSubview(shortcutRecordButton)
+        shortcutRow.addArrangedSubview(shortcutClearButton)
+        root.addArrangedSubview(shortcutRow)
 
         let gestureButtonsRow = NSStackView()
         gestureButtonsRow.orientation = .horizontal
@@ -508,7 +532,65 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private func refreshShortcutUI() {
+        if isRecordingShortcut {
+            shortcutRecordButton.title = "Press shortcut… (Esc to cancel)"
+            shortcutClearButton.isEnabled = false
+        } else if let shortcut = settings.globalShortcut {
+            shortcutRecordButton.title = shortcut.displayString
+            shortcutClearButton.isEnabled = true
+        } else {
+            shortcutRecordButton.title = "Off — Click to Record…"
+            shortcutClearButton.isEnabled = false
+        }
+    }
+
+    private func stopRecordingShortcut() {
+        if let monitor = shortcutKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            shortcutKeyMonitor = nil
+        }
+        if isRecordingShortcut {
+            isRecordingShortcut = false
+            onShortcutRecordingChanged?(false)
+            refreshShortcutUI()
+        }
+    }
+
+    @objc private func recordShortcutTapped() {
+        if isRecordingShortcut {
+            stopRecordingShortcut()
+            return
+        }
+        isRecordingShortcut = true
+        onShortcutRecordingChanged?(true)
+        refreshShortcutUI()
+        shortcutKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 {
+                self.stopRecordingShortcut()
+                return nil
+            }
+            if let captured = HotKeyManager.captureShortcut(from: event) {
+                self.settings.globalShortcut = captured
+                self.stopRecordingShortcut()
+                self.onSettingsChanged?(self.settings)
+                return nil
+            }
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    @objc private func clearShortcutTapped() {
+        stopRecordingShortcut()
+        settings.globalShortcut = nil
+        refreshShortcutUI()
+        onSettingsChanged?(settings)
+    }
+
     func windowWillClose(_ notification: Notification) {
+        stopRecordingShortcut()
         onClosed?()
     }
 }

@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let scanner = AppScanner()
     private let layoutStore = LayoutStore()
     private let gestureManager = GestureManager()
+    private let hotKeyManager = HotKeyManager()
 
     private var apps: [AppItem] = []
     private var overlayController: OverlayWindowController?
@@ -83,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupMenuBar()
         setupGestures()
         updateGestureFilter()
+        hotKeyManager.onTriggered = { [weak self] in
+            self?.toggleOverlay()
+        }
+        hotKeyManager.register(settings.globalShortcut)
         LaunchAgentManager.setEnabled(settings.launchAtLogin)
     }
 
@@ -103,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.screenObserver = nil
         }
         purgeWarmOverlay()
+        hotKeyManager.unregister()
         gestureManager.stop()
         scanner.stopWatching()
     }
@@ -149,6 +155,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem.target = self
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         menu.addItem(settingsItem)
+
+        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(menuCheckForUpdatesTapped), keyEquivalent: "")
+        updateItem.target = self
+        updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+        menu.addItem(updateItem)
 
         let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(menuToggleLogin), keyEquivalent: "")
         loginItem.target = self
@@ -392,6 +403,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshCatalog()
     }
 
+    @objc private func menuCheckForUpdatesTapped() {
+        let currentVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.0"
+        UpdateChecker.checkForUpdates(currentVersion: currentVersion)
+    }
+
     @objc private func menuToggleLogin() {
         settings.launchAtLogin.toggle()
         settings.save()
@@ -422,6 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
                 let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
                 let closeModeChanged = (updated.closeGestureMode != self.settings.closeGestureMode)
+                let shortcutChanged = (updated.globalShortcut != self.settings.globalShortcut)
                 let loginChanged = (updated.launchAtLogin != self.settings.launchAtLogin)
 
                 self.settings = updated
@@ -457,6 +474,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
                 if closeModeChanged {
                     self.updateGestureFilter()
+                }
+
+                if shortcutChanged {
+                    self.hotKeyManager.register(updated.globalShortcut)
                 }
 
                 if pinchChanged {
@@ -513,6 +534,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.overlayController?.updateCatalog(self.apps, settings: self.settings)
                 } else if self.overlayController != nil {
                     self.catalogDirtyForWarmOverlay = true
+                }
+            }
+
+            ctrl.onShortcutRecordingChanged = { [weak self] recording in
+                guard let self else { return }
+                if recording {
+                    self.hotKeyManager.unregister()
+                } else {
+                    self.hotKeyManager.register(self.settings.globalShortcut)
                 }
             }
 
