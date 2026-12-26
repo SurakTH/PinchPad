@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case closing
     }
 
+    private static let toggleNotificationName = Notification.Name("com.local.pinchpad.toggle")
+
     private var settings = AppSettings.load()
     private let scanner = AppScanner()
     private let layoutStore = LayoutStore()
@@ -20,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var warmPurgeWorkItem: DispatchWorkItem?
     private var catalogDirtyForWarmOverlay = false
     private var screenObserver: NSObjectProtocol?
+    private var distributedToggleObserver: NSObjectProtocol?
 
     private var isOverlayVisible: Bool {
         overlayController?.isPresented == true
@@ -31,7 +34,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var loginMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0 != NSRunningApplication.current && !$0.isTerminated }
+            if !others.isEmpty {
+                DistributedNotificationCenter.default().postNotificationName(
+                    Self.toggleNotificationName,
+                    object: nil,
+                    userInfo: nil,
+                    deliverImmediately: true
+                )
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
         NSApp.setActivationPolicy(.accessory)
+
+        distributedToggleObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.toggleNotificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.toggleOverlay()
+        }
 
         refreshCatalog(isInitialLaunch: true)
         scanner.startWatching(
@@ -67,6 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let distributedToggleObserver {
+            DistributedNotificationCenter.default().removeObserver(distributedToggleObserver)
+            self.distributedToggleObserver = nil
+        }
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
             self.screenObserver = nil

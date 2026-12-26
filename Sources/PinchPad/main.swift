@@ -78,6 +78,23 @@ if CommandLine.arguments.contains("--test-layout") {
         exit(1)
     }
 
+    // 7. Reconcile with empty apps preserves existing layout
+    let s7 = LayoutStore(initialState: LayoutState(pages: [PageItem(entries: [.app("A"), .app("B")])]), persist: false)
+    s7.reconcile(with: [], pageCapacity: 35)
+    assertEntries(s7.state.pages[0].entries, ["A", "B"], "reconcile empty apps guard")
+
+    // 8. Reflow clamps out-of-bounds lastPageIndex
+    let s8 = LayoutStore(initialState: LayoutState(pages: [
+        PageItem(entries: [.app("A")]),
+        PageItem(entries: [.app("B")]),
+        PageItem(entries: [.app("C")])
+    ], lastPageIndex: 2), persist: false)
+    s8.reflow(pageCapacity: 35)
+    guard s8.state.lastPageIndex == 0 else {
+        fputs("FAILED [reflow lastPageIndex clamp]: expected 0, got \(s8.state.lastPageIndex)\n", stderr)
+        exit(1)
+    }
+
     print("All layout tests passed!")
     exit(0)
 }

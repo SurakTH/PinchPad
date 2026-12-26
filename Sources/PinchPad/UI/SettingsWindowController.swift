@@ -1,5 +1,9 @@
 import AppKit
 
+private final class FlippedSettingsDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onSettingsChanged: ((AppSettings) -> Void)?
     var onSortLayout: ((LayoutStore.SortOption) -> Void)?
@@ -25,6 +29,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
     private let customFoldersStack = NSStackView()
     private let hiddenStack = NSStackView()
+    private var hiddenRestoreButtons: [NSButton] = []
 
     init(settings: AppSettings, hiddenApps: [AppItem]) {
         self.settings = settings
@@ -53,19 +58,39 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
 
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(scrollView)
+
+        let docView = FlippedSettingsDocumentView()
+        docView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.documentView = docView
+
         let root = NSStackView()
         root.orientation = .vertical
         root.alignment = .leading
         root.spacing = 13
         root.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
         root.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(root)
+        docView.addSubview(root)
 
         NSLayoutConstraint.activate([
-            root.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            root.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            root.topAnchor.constraint(equalTo: contentView.topAnchor),
-            root.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+            docView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+
+            root.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
+            root.trailingAnchor.constraint(equalTo: docView.trailingAnchor),
+            root.topAnchor.constraint(equalTo: docView.topAnchor),
+            root.bottomAnchor.constraint(equalTo: docView.bottomAnchor)
         ])
 
         // Grid section
@@ -234,19 +259,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         if !hiddenApps.isEmpty {
             root.addArrangedSubview(makeSeparator())
+            let hiddenHeaderRow = NSStackView()
+            hiddenHeaderRow.orientation = .horizontal
+            hiddenHeaderRow.spacing = 12
             let hiddenHeader = NSTextField(labelWithString: "Hidden Apps")
             hiddenHeader.font = .systemFont(ofSize: 13, weight: .semibold)
-            root.addArrangedSubview(hiddenHeader)
+            hiddenHeaderRow.addArrangedSubview(hiddenHeader)
+            if hiddenApps.count > 1 {
+                let unhideAllBtn = NSButton(title: "Unhide All", target: self, action: #selector(unhideAllTapped(_:)))
+                hiddenHeaderRow.addArrangedSubview(unhideAllBtn)
+            }
+            root.addArrangedSubview(hiddenHeaderRow)
 
             hiddenStack.orientation = .vertical
             hiddenStack.spacing = 6
-            for app in hiddenApps.prefix(4) {
+            hiddenRestoreButtons.removeAll()
+            for app in hiddenApps {
                 let row = NSStackView()
                 row.orientation = .horizontal
                 row.spacing = 10
                 let label = NSTextField(labelWithString: app.name)
                 let btn = NSButton(title: "Unhide", target: self, action: #selector(unhideTapped(_:)))
                 btn.identifier = NSUserInterfaceItemIdentifier(app.id)
+                hiddenRestoreButtons.append(btn)
                 row.addArrangedSubview(label)
                 row.addArrangedSubview(btn)
                 hiddenStack.addArrangedSubview(row)
@@ -318,7 +353,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func autoOrganizeTapped() {
-        onAutoOrganize?()
+        guard let win = window else {
+            onAutoOrganize?()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Auto-organize apps into folders?"
+        alert.informativeText = "Your current folders and icon positions will be replaced with category-based folders."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Auto-Organize")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: win) { [weak self] response in
+            if response == .alertFirstButtonReturn {
+                self?.onAutoOrganize?()
+            }
+        }
     }
 
     @objc private func toggleChanged() {
@@ -377,8 +426,34 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         sender.title = "Restored"
     }
 
+    @objc private func unhideAllTapped(_ sender: NSButton) {
+        for app in hiddenApps {
+            onUnhideApp?(app.id)
+        }
+        for btn in hiddenRestoreButtons {
+            btn.isEnabled = false
+            btn.title = "Restored"
+        }
+        sender.isEnabled = false
+        sender.title = "All Restored"
+    }
+
     @objc private func resetTapped() {
-        onResetLayout?()
+        guard let win = window else {
+            onResetLayout?()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Reset layout to default?"
+        alert.informativeText = "All custom folders and icon positions will be reset to the default layout. Hidden apps will remain hidden."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: win) { [weak self] response in
+            if response == .alertFirstButtonReturn {
+                self?.onResetLayout?()
+            }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

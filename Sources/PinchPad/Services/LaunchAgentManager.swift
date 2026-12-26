@@ -21,7 +21,17 @@ enum LaunchAgentManager {
     }
 
     static func installIfNeeded() {
-        let executablePath = Bundle.main.executablePath ?? "/Applications/PinchPad.app/Contents/MacOS/PinchPad"
+        let rawExec = Bundle.main.executablePath ?? "/Applications/PinchPad.app/Contents/MacOS/PinchPad"
+        let executablePath: String
+        if rawExec.hasPrefix("/Volumes/") || rawExec.hasPrefix("/private/var/folders/") || rawExec.hasPrefix("/tmp/") {
+            let installedPath = "/Applications/PinchPad.app/Contents/MacOS/PinchPad"
+            guard FileManager.default.isExecutableFile(atPath: installedPath) else {
+                return
+            }
+            executablePath = installedPath
+        } else {
+            executablePath = rawExec
+        }
 
         // Only write if missing or executable path changed; never bootout our own running launchd job
         if let existingData = try? Data(contentsOf: plistURL),

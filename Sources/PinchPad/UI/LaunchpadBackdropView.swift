@@ -4,7 +4,7 @@ final class LaunchpadBackdropView: NSView {
     var onBackgroundClick: (() -> Void)?
 
     private let wallpaperLayer = CALayer()
-    private let fallbackBlurView = NSVisualEffectView()
+    private var fallbackBlurView: NSVisualEffectView?
     private let scrimLayer = CALayer()
     private var mouseDownPoint: NSPoint?
 
@@ -21,20 +21,6 @@ final class LaunchpadBackdropView: NSView {
         wantsLayer = true
         appearance = NSAppearance(named: .darkAqua)
 
-        fallbackBlurView.appearance = NSAppearance(named: .darkAqua)
-        fallbackBlurView.material = .hudWindow
-        fallbackBlurView.blendingMode = .behindWindow
-        fallbackBlurView.state = .active
-        fallbackBlurView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(fallbackBlurView)
-
-        NSLayoutConstraint.activate([
-            fallbackBlurView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            fallbackBlurView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fallbackBlurView.topAnchor.constraint(equalTo: topAnchor),
-            fallbackBlurView.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-
         wallpaperLayer.contentsGravity = .resizeAspectFill
         wallpaperLayer.masksToBounds = true
         wallpaperLayer.isHidden = true
@@ -48,24 +34,37 @@ final class LaunchpadBackdropView: NSView {
         if let cgImage = WallpaperBackdropService.blurredWallpaper(for: screen) {
             wallpaperLayer.contents = cgImage
             wallpaperLayer.isHidden = false
-            fallbackBlurView.isHidden = true
+            fallbackBlurView?.removeFromSuperview()
+            fallbackBlurView = nil
             scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.28).cgColor
         } else {
             wallpaperLayer.contents = nil
             wallpaperLayer.isHidden = true
-            fallbackBlurView.isHidden = false
+            if fallbackBlurView == nil {
+                let blur = NSVisualEffectView(frame: bounds)
+                blur.appearance = NSAppearance(named: .darkAqua)
+                blur.material = .hudWindow
+                blur.blendingMode = .behindWindow
+                blur.state = .active
+                blur.autoresizingMask = [.width, .height]
+                addSubview(blur, positioned: .below, relativeTo: nil)
+                fallbackBlurView = blur
+            }
             scrimLayer.backgroundColor = NSColor.black.withAlphaComponent(0.32).cgColor
         }
     }
 
     func clearWallpaper() {
         wallpaperLayer.contents = nil
+        fallbackBlurView?.removeFromSuperview()
+        fallbackBlurView = nil
     }
 
     override func layout() {
         super.layout()
         wallpaperLayer.frame = bounds
         scrimLayer.frame = bounds
+        fallbackBlurView?.frame = bounds
     }
 
     override func mouseDown(with event: NSEvent) {

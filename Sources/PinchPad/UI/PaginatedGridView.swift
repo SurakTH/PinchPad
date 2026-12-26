@@ -24,7 +24,6 @@ final class PaginatedGridView: NSView {
     private var pageViews: [NSView] = []
     private var tileViews: [AppTileView] = []
     private var populatedPages: Set<Int> = []
-    private var lazyPopulateWorkItem: DispatchWorkItem?
 
     private(set) var currentPage: Int = 0
     private(set) var searchResults: [AppItem]?
@@ -130,8 +129,6 @@ final class PaginatedGridView: NSView {
     }
 
     func cancelPendingWork() {
-        lazyPopulateWorkItem?.cancel()
-        lazyPopulateWorkItem = nil
         reorderDwellTimer?.invalidate()
         reorderDwellTimer = nil
         edgeTurnTimer?.invalidate()
@@ -238,8 +235,6 @@ final class PaginatedGridView: NSView {
     }
 
     private func rebuildPages() {
-        lazyPopulateWorkItem?.cancel()
-        lazyPopulateWorkItem = nil
         populatedPages.removeAll()
         pageViews.forEach { $0.removeFromSuperview() }
         pageViews.removeAll()
@@ -261,22 +256,6 @@ final class PaginatedGridView: NSView {
         populatePage(currentPage)
         layoutPageViews(animated: false)
         onPageChanged?(currentPage, pageCount)
-
-        if pageCount > 1 {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                var added = false
-                for pIdx in 0..<self.pageViews.count where !self.populatedPages.contains(pIdx) {
-                    self.populatePage(pIdx)
-                    added = true
-                }
-                if added {
-                    self.layoutPageViews(animated: false)
-                }
-            }
-            lazyPopulateWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
-        }
     }
 
     private func populatePage(_ pIdx: Int) {

@@ -232,7 +232,7 @@ final class AppScanner {
                     }
                 }
                 self.debounceWorkItem = work
-                self.watchQueue.asyncAfter(deadline: .now() + 1.0, execute: work)
+                self.watchQueue.asyncAfter(deadline: .now() + 2.0, execute: work)
             }
             source.setCancelHandler {
                 close(fd)

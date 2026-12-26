@@ -298,6 +298,7 @@ final class OverlayWindowController: NSWindowController {
         backdropView.clearWallpaper()
         window?.orderOut(nil)
         window?.contentView = nil
+        window?.close()
     }
 
     func beginInteractiveOpen(screen: NSScreen? = nil) {
@@ -604,17 +605,31 @@ final class OverlayWindowController: NSWindowController {
             case 126:
                 self.gridView.moveSelection(dx: 0, dy: -1)
                 return nil
+            case 116:
+                if self.searchBar.query.isEmpty {
+                    self.gridView.goToPage(self.gridView.currentPage - 1)
+                }
+                return nil
+            case 121:
+                if self.searchBar.query.isEmpty {
+                    self.gridView.goToPage(self.gridView.currentPage + 1)
+                }
+                return nil
             default:
                 break
             }
 
-            if !event.modifierFlags.contains(.command),
+            if event.keyCode != 49,
+               !event.modifierFlags.contains(.command),
                !event.modifierFlags.contains(.control),
                !event.modifierFlags.contains(.option),
                let chars = event.characters,
-               !chars.isEmpty,
-               chars.rangeOfCharacter(from: .controlCharacters) == nil {
-                if !(self.window?.firstResponder is NSTextView) {
+               !chars.isEmpty {
+                let hasOnlyPrintableChars = !chars.unicodeScalars.contains { scalar in
+                    CharacterSet.controlCharacters.contains(scalar) ||
+                    (scalar.value >= 0xF700 && scalar.value <= 0xF8FF)
+                }
+                if hasOnlyPrintableChars && !(self.window?.firstResponder is NSTextView) {
                     self.closeFolderModal()
                     self.searchBar.focusAndAppend(chars)
                     return nil

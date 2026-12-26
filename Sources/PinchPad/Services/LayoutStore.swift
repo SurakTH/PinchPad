@@ -52,10 +52,13 @@ final class LayoutStore {
     func resetLayout(with apps: [AppItem], pageCapacity: Int) {
         let hidden = state.hiddenAppIDs
         state = buildInitialLayout(apps: apps, hiddenAppIDs: hidden, pageCapacity: pageCapacity)
+        state.lastPageIndex = 0
         save()
     }
 
     func reconcile(with apps: [AppItem], pageCapacity: Int) {
+        guard !apps.isEmpty else { return }
+
         if state.pages.isEmpty {
             state = buildInitialLayout(apps: apps, hiddenAppIDs: state.hiddenAppIDs, pageCapacity: pageCapacity)
             save()
@@ -111,8 +114,12 @@ final class LayoutStore {
             newPages.append(PageItem(entries: []))
         }
 
-        state.pages = newPages
-        save()
+        let clampedLast = max(0, min(state.lastPageIndex, max(0, newPages.count - 1)))
+        if newPages != state.pages || state.lastPageIndex != clampedLast {
+            state.pages = newPages
+            state.lastPageIndex = clampedLast
+            save()
+        }
     }
 
     private func buildInitialLayout(apps: [AppItem], hiddenAppIDs: Set<String>, pageCapacity: Int) -> LayoutState {
@@ -232,6 +239,7 @@ final class LayoutStore {
             newPages.append(PageItem(entries: []))
         }
         state.pages = newPages
+        state.lastPageIndex = max(0, min(state.lastPageIndex, max(0, newPages.count - 1)))
         save()
     }
 
@@ -290,6 +298,7 @@ final class LayoutStore {
             newPages.append(PageItem(entries: []))
         }
         state.pages = newPages
+        state.lastPageIndex = max(0, min(state.lastPageIndex, max(0, newPages.count - 1)))
         save()
     }
 
@@ -462,6 +471,7 @@ final class LayoutStore {
             newPages.append(PageItem(entries: []))
         }
         state.pages = newPages
+        state.lastPageIndex = max(0, min(state.lastPageIndex, max(0, newPages.count - 1)))
         save()
     }
 
@@ -485,5 +495,6 @@ final class LayoutStore {
         if state.pages.isEmpty {
             state.pages.append(PageItem(entries: []))
         }
+        state.lastPageIndex = max(0, min(state.lastPageIndex, max(0, state.pages.count - 1)))
     }
 }
