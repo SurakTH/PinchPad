@@ -22,10 +22,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let rowsStepper = NSStepper()
     private let iconSizeLabel = NSTextField(labelWithString: "")
     private let iconSizeSlider = NSSlider(value: 1.0, minValue: 0.85, maxValue: 1.20, target: nil, action: nil)
+    private let hideMenuBarAndDockCheckbox = NSButton(checkboxWithTitle: "Hide Menu Bar & Dock when PinchPad is open (Full-Screen Cover)", target: nil, action: nil)
     private let sortPopup = NSPopUpButton()
     private let pinchCheckbox = NSButton(checkboxWithTitle: "Enable 4-finger trackpad pinch gesture", target: nil, action: nil)
     private let closeGesturePopup = NSPopUpButton()
     private let sensitivitySlider = NSSlider(value: 0.22, minValue: 0.12, maxValue: 0.36, target: nil, action: nil)
+    private let searchArrowPopup = NSPopUpButton()
+    private let verticalScrollPopup = NSPopUpButton()
     private let containersCheckbox = NSButton(checkboxWithTitle: "Scan Home container app folders (~/Library/Containers/*/Applications)", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
     private let customFoldersStack = NSStackView()
@@ -95,7 +98,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         ])
 
         // Grid section
-        let gridHeader = NSTextField(labelWithString: "Grid Layout & Icon Size")
+        let gridHeader = NSTextField(labelWithString: "Grid Layout & Appearance")
         gridHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         root.addArrangedSubview(gridHeader)
 
@@ -135,6 +138,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         iconSizeRow.addArrangedSubview(iconSizeSlider)
         root.addArrangedSubview(iconSizeRow)
 
+        hideMenuBarAndDockCheckbox.state = settings.hideMenuBarAndDock ? .on : .off
+        hideMenuBarAndDockCheckbox.target = self
+        hideMenuBarAndDockCheckbox.action = #selector(toggleChanged)
+        root.addArrangedSubview(hideMenuBarAndDockCheckbox)
+
         root.addArrangedSubview(makeSeparator())
 
         // Sort & Organize section
@@ -169,8 +177,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         root.addArrangedSubview(makeSeparator())
 
-        // Gesture section
-        let gestureHeader = NSTextField(labelWithString: "Trackpad Gesture")
+        // Gesture & Navigation section
+        let gestureHeader = NSTextField(labelWithString: "Trackpad, Mouse & Keyboard")
         gestureHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         root.addArrangedSubview(gestureHeader)
 
@@ -209,6 +217,40 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         sensRow.addArrangedSubview(sensLabel)
         sensRow.addArrangedSubview(sensitivitySlider)
         root.addArrangedSubview(sensRow)
+
+        let searchArrowRow = NSStackView()
+        searchArrowRow.orientation = .horizontal
+        searchArrowRow.spacing = 10
+        let searchArrowLabel = NSTextField(labelWithString: "Search ← / → Keys:")
+        searchArrowLabel.font = .systemFont(ofSize: 12)
+        for mode in AppSettings.SearchArrowKeyMode.allCases {
+            searchArrowPopup.addItem(withTitle: mode.rawValue)
+        }
+        if let idx = AppSettings.SearchArrowKeyMode.allCases.firstIndex(of: settings.searchArrowKeyMode) {
+            searchArrowPopup.selectItem(at: idx)
+        }
+        searchArrowPopup.target = self
+        searchArrowPopup.action = #selector(toggleChanged)
+        searchArrowRow.addArrangedSubview(searchArrowLabel)
+        searchArrowRow.addArrangedSubview(searchArrowPopup)
+        root.addArrangedSubview(searchArrowRow)
+
+        let verticalScrollRow = NSStackView()
+        verticalScrollRow.orientation = .horizontal
+        verticalScrollRow.spacing = 10
+        let verticalScrollLabel = NSTextField(labelWithString: "Vertical Scroll Pages:")
+        verticalScrollLabel.font = .systemFont(ofSize: 12)
+        for mode in AppSettings.VerticalScrollPageMode.allCases {
+            verticalScrollPopup.addItem(withTitle: mode.rawValue)
+        }
+        if let idx = AppSettings.VerticalScrollPageMode.allCases.firstIndex(of: settings.verticalScrollPageMode) {
+            verticalScrollPopup.selectItem(at: idx)
+        }
+        verticalScrollPopup.target = self
+        verticalScrollPopup.action = #selector(toggleChanged)
+        verticalScrollRow.addArrangedSubview(verticalScrollLabel)
+        verticalScrollRow.addArrangedSubview(verticalScrollPopup)
+        root.addArrangedSubview(verticalScrollRow)
 
         let gestureButtonsRow = NSStackView()
         gestureButtonsRow.orientation = .horizontal
@@ -372,11 +414,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func toggleChanged() {
+        settings.hideMenuBarAndDock = (hideMenuBarAndDockCheckbox.state == .on)
         settings.enableTrackpadPinch = (pinchCheckbox.state == .on)
         let closeIdx = closeGesturePopup.indexOfSelectedItem
         let modes = AppSettings.CloseGestureMode.allCases
         if closeIdx >= 0 && closeIdx < modes.count {
             settings.closeGestureMode = modes[closeIdx]
+        }
+        let arrowIdx = searchArrowPopup.indexOfSelectedItem
+        let arrowModes = AppSettings.SearchArrowKeyMode.allCases
+        if arrowIdx >= 0 && arrowIdx < arrowModes.count {
+            settings.searchArrowKeyMode = arrowModes[arrowIdx]
+        }
+        let scrollIdx = verticalScrollPopup.indexOfSelectedItem
+        let scrollModes = AppSettings.VerticalScrollPageMode.allCases
+        if scrollIdx >= 0 && scrollIdx < scrollModes.count {
+            settings.verticalScrollPageMode = scrollModes[scrollIdx]
         }
         settings.scanHomeContainers = (containersCheckbox.state == .on)
         settings.launchAtLogin = (launchAtLoginCheckbox.state == .on)

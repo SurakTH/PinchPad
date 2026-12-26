@@ -31,7 +31,6 @@ final class OverlayWindowController: NSWindowController {
     private var spaceObserver: NSObjectProtocol?
     private var appActivationObserver: NSObjectProtocol?
     private var isClosing = false
-    private var savedPresentationOptions: NSApplication.PresentationOptions = []
     private(set) var currentVisibility: CGFloat = 0.0
 
     static func currentScreenMetrics() -> (screen: NSScreen, number: CGDirectDisplayID, visibleFrame: NSRect)? {
@@ -59,7 +58,9 @@ final class OverlayWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
+        panel.level = settings.hideMenuBarAndDock
+            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 1)
+            : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -123,6 +124,7 @@ final class OverlayWindowController: NSWindowController {
         rootContainer.addSubview(searchBar)
 
         gridView.translatesAutoresizingMaskIntoConstraints = false
+        gridView.verticalScrollPageMode = settings.verticalScrollPageMode
         gridView.onLaunchApp = { [weak self] app in
             self?.launchApp(app)
         }
@@ -166,12 +168,13 @@ final class OverlayWindowController: NSWindowController {
         }
         rootContainer.addSubview(pageDots)
 
-        let leftDockInset = max(0, screen.visibleFrame.minX - screen.frame.minX)
-        let rightDockInset = max(0, screen.frame.maxX - screen.visibleFrame.maxX)
-        let bottomDockInset = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let leftDockInset = settings.hideMenuBarAndDock ? 0 : max(0, screen.visibleFrame.minX - screen.frame.minX)
+        let rightDockInset = settings.hideMenuBarAndDock ? 0 : max(0, screen.frame.maxX - screen.visibleFrame.maxX)
+        let bottomDockInset = settings.hideMenuBarAndDock ? 0 : max(0, screen.visibleFrame.minY - screen.frame.minY)
+        let menuBarTopInset = settings.hideMenuBarAndDock ? 0 : max(0, screen.frame.maxY - screen.visibleFrame.maxY)
         let notchTopInset = screen.safeAreaInsets.top
 
-        let searchTopInset = max(20, notchTopInset + 10)
+        let searchTopInset = max(20, max(notchTopInset, menuBarTopInset) + 10)
         let dotsBottomInset = max(22, bottomDockInset + 12)
         let horizontalCenterOffset = (leftDockInset - rightDockInset) * 0.5
 
@@ -300,7 +303,6 @@ final class OverlayWindowController: NSWindowController {
 
     func beginInteractiveOpen(screen: NSScreen? = nil) {
         guard let panel = window, !isTornDown else { return }
-        savedPresentationOptions = NSApp.presentationOptions
         prepareForPresentation(screen: screen)
         panel.orderFrontRegardless()
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -342,7 +344,6 @@ final class OverlayWindowController: NSWindowController {
         guard !isClosing, let panel = window else { return }
         if commitOpen {
             currentVisibility = 1.0
-            NSApp.presentationOptions = [.autoHideMenuBar]
             panel.orderFrontRegardless()
             panel.makeKey()
             panel.makeFirstResponder(nil)
@@ -382,8 +383,6 @@ final class OverlayWindowController: NSWindowController {
 
     func showOverlay(screen: NSScreen? = nil) {
         guard let panel = window, !isTornDown else { return }
-        savedPresentationOptions = NSApp.presentationOptions
-        NSApp.presentationOptions = [.autoHideMenuBar]
         currentVisibility = 1.0
         prepareForPresentation(screen: screen)
 
@@ -453,7 +452,6 @@ final class OverlayWindowController: NSWindowController {
         }, completionHandler: { [weak self] in
             guard let self else { return }
             self.setGridRasterized(false)
-            NSApp.presentationOptions = self.savedPresentationOptions
             panel.orderOut(nil)
             if !self.searchBar.query.isEmpty {
                 self.searchBar.clear()
@@ -468,9 +466,15 @@ final class OverlayWindowController: NSWindowController {
         })
     }
 
+    func updateInputSettings(_ updatedSettings: AppSettings) {
+        self.settings = updatedSettings
+        gridView.verticalScrollPageMode = updatedSettings.verticalScrollPageMode
+    }
+
     func updateCatalog(_ newApps: [AppItem], settings updatedSettings: AppSettings? = nil) {
         if let updatedSettings {
             self.settings = updatedSettings
+            gridView.verticalScrollPageMode = updatedSettings.verticalScrollPageMode
         }
         apps = newApps
         gridView.reload(
@@ -587,23 +591,37 @@ final class OverlayWindowController: NSWindowController {
                 self.gridView.activateSelectedOrFirst()
                 return nil
             case 123:
-                if self.searchBar.query.isEmpty && event.modifierFlags.contains(.command) {
-                    self.gridView.goToPage(self.gridView.currentPage - 1)
-                } else if self.searchBar.query.isEmpty {
+                if self.searchBar.query.isEmpty {
+                    if event.modifierFlags.contains(.command) {
+                        self.gridView.goToPage(self.gridView.currentPage - 1)
+                    } else {
+                        self.gridView.moveSelection(dx: -1, dy: 0)
+                    }
+                    return nil
+                }
+                if self.settings.searchArrowKeyMode == .navigateApps,
+                   !event.modifierFlags.contains(.option),
+                   !event.modifierFlags.contains(.shift) {
                     self.gridView.moveSelection(dx: -1, dy: 0)
-                } else {
-                    return event
+                    return nil
                 }
-                return nil
+                return event
             case 124:
-                if self.searchBar.query.isEmpty && event.modifierFlags.contains(.command) {
-                    self.gridView.goToPage(self.gridView.currentPage + 1)
-                } else if self.searchBar.query.isEmpty {
-                    self.gridView.moveSelection(dx: 1, dy: 0)
-                } else {
-                    return event
+                if self.searchBar.query.isEmpty {
+                    if event.modifierFlags.contains(.command) {
+                        self.gridView.goToPage(self.gridView.currentPage + 1)
+                    } else {
+                        self.gridView.moveSelection(dx: 1, dy: 0)
+                    }
+                    return nil
                 }
-                return nil
+                if self.settings.searchArrowKeyMode == .navigateApps,
+                   !event.modifierFlags.contains(.option),
+                   !event.modifierFlags.contains(.shift) {
+                    self.gridView.moveSelection(dx: 1, dy: 0)
+                    return nil
+                }
+                return event
             case 125:
                 self.gridView.moveSelection(dx: 0, dy: 1)
                 return nil

@@ -29,10 +29,14 @@ final class PaginatedGridView: NSView {
     private(set) var searchResults: [AppItem]?
     private var selectedIndex: Int?
 
-    // 2-finger swipe state
+    var verticalScrollPageMode: AppSettings.VerticalScrollPageMode = .mouseWheelOnly
+
+    // 2-finger swipe & vertical scroll state
     private var swipeOffsetX: CGFloat = 0
     private var lastSwipeDeltaX: CGFloat = 0
     private var isSwiping = false
+    private var lastVerticalPageTurnTime: CFTimeInterval = 0
+    private var trackpadVerticalAccumY: CGFloat = 0
 
     // Drag & Drop live reordering state
     private var draggedTile: AppTileView?
@@ -506,6 +510,7 @@ final class PaginatedGridView: NSView {
 
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) * 1.4 && !isSwiping {
+            handleVerticalScroll(event)
             return
         }
 
@@ -544,6 +549,58 @@ final class PaginatedGridView: NSView {
                     goToPage(currentPage - 1)
                 }
             }
+        }
+    }
+
+    private func handleVerticalScroll(_ event: NSEvent) {
+        guard totalPages > 1 else { return }
+        guard verticalScrollPageMode != .off else { return }
+
+        let isMouseWheel = (!event.hasPreciseScrollingDeltas) || (event.phase == [] && event.momentumPhase == [])
+        if verticalScrollPageMode == .mouseWheelOnly && !isMouseWheel {
+            return
+        }
+
+        let now = CACurrentMediaTime()
+        if isMouseWheel {
+            let dy = event.scrollingDeltaY
+            guard abs(dy) >= 0.5 else { return }
+            guard now - lastVerticalPageTurnTime >= 0.26 else { return }
+
+            if dy < 0 && currentPage < totalPages - 1 {
+                lastVerticalPageTurnTime = now
+                goToPage(currentPage + 1, animated: true)
+            } else if dy > 0 && currentPage > 0 {
+                lastVerticalPageTurnTime = now
+                goToPage(currentPage - 1, animated: true)
+            }
+            return
+        }
+
+        // Trackpad vertical scroll (only in .mouseAndTrackpad mode)
+        guard event.momentumPhase == [] else { return }
+        switch event.phase {
+        case .began:
+            trackpadVerticalAccumY = 0
+        case .changed:
+            trackpadVerticalAccumY += event.scrollingDeltaY
+            if abs(trackpadVerticalAccumY) >= 48 && (now - lastVerticalPageTurnTime >= 0.30) {
+                if trackpadVerticalAccumY < 0 && currentPage < totalPages - 1 {
+                    lastVerticalPageTurnTime = now
+                    trackpadVerticalAccumY = 0
+                    goToPage(currentPage + 1, animated: true)
+                } else if trackpadVerticalAccumY > 0 && currentPage > 0 {
+                    lastVerticalPageTurnTime = now
+                    trackpadVerticalAccumY = 0
+                    goToPage(currentPage - 1, animated: true)
+                } else {
+                    trackpadVerticalAccumY = 0
+                }
+            }
+        case .ended, .cancelled:
+            trackpadVerticalAccumY = 0
+        default:
+            break
         }
     }
 

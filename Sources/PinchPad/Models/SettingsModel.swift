@@ -6,12 +6,26 @@ struct AppSettings: Codable {
         case pinchAgain = "Pinch 4 fingers again to close (avoids Show Desktop)"
     }
 
+    enum SearchArrowKeyMode: String, Codable, CaseIterable {
+        case navigateApps = "Select apps in search results (⌥+←/→ moves cursor)"
+        case moveCursor = "Move text cursor in Search box"
+    }
+
+    enum VerticalScrollPageMode: String, Codable, CaseIterable {
+        case mouseWheelOnly = "Mouse wheel only (Recommended)"
+        case mouseAndTrackpad = "Mouse wheel & Trackpad"
+        case off = "Off (horizontal swipe only)"
+    }
+
     var columns: Int = 7
     var rows: Int = 5
     var iconScale: Double = 1.0
+    var hideMenuBarAndDock: Bool = false
     var enableTrackpadPinch: Bool = true
     var closeGestureMode: CloseGestureMode = .spread
     var pinchSensitivity: Float = 0.22
+    var searchArrowKeyMode: SearchArrowKeyMode = .navigateApps
+    var verticalScrollPageMode: VerticalScrollPageMode = .mouseWheelOnly
     var scanHomeContainers: Bool = true
     var customFolders: [String] = []
     var launchAtLogin: Bool = true
@@ -20,9 +34,12 @@ struct AppSettings: Codable {
         case columns
         case rows
         case iconScale
+        case hideMenuBarAndDock
         case enableTrackpadPinch
         case closeGestureMode
         case pinchSensitivity
+        case searchArrowKeyMode
+        case verticalScrollPageMode
         case scanHomeContainers
         case customFolders
         case launchAtLogin
@@ -35,9 +52,12 @@ struct AppSettings: Codable {
         columns = try c.decodeIfPresent(Int.self, forKey: .columns) ?? 7
         rows = try c.decodeIfPresent(Int.self, forKey: .rows) ?? 5
         iconScale = try c.decodeIfPresent(Double.self, forKey: .iconScale) ?? 1.0
+        hideMenuBarAndDock = try c.decodeIfPresent(Bool.self, forKey: .hideMenuBarAndDock) ?? false
         enableTrackpadPinch = try c.decodeIfPresent(Bool.self, forKey: .enableTrackpadPinch) ?? true
         closeGestureMode = try c.decodeIfPresent(CloseGestureMode.self, forKey: .closeGestureMode) ?? .spread
         pinchSensitivity = try c.decodeIfPresent(Float.self, forKey: .pinchSensitivity) ?? 0.22
+        searchArrowKeyMode = try c.decodeIfPresent(SearchArrowKeyMode.self, forKey: .searchArrowKeyMode) ?? .navigateApps
+        verticalScrollPageMode = try c.decodeIfPresent(VerticalScrollPageMode.self, forKey: .verticalScrollPageMode) ?? .mouseWheelOnly
         scanHomeContainers = try c.decodeIfPresent(Bool.self, forKey: .scanHomeContainers) ?? true
         customFolders = try c.decodeIfPresent([String].self, forKey: .customFolders) ?? []
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true

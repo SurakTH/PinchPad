@@ -417,6 +417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 let gridChanged = (updated.columns != self.settings.columns || updated.rows != self.settings.rows)
                 let iconScaleChanged = (abs(updated.iconScale - self.settings.iconScale) > 0.001)
+                let displayModeChanged = (updated.hideMenuBarAndDock != self.settings.hideMenuBarAndDock)
+                let inputChanged = (updated.searchArrowKeyMode != self.settings.searchArrowKeyMode || updated.verticalScrollPageMode != self.settings.verticalScrollPageMode)
                 let sourcesChanged = (updated.scanHomeContainers != self.settings.scanHomeContainers || updated.customFolders != self.settings.customFolders)
                 let pinchChanged = (updated.enableTrackpadPinch != self.settings.enableTrackpadPinch)
                 let closeModeChanged = (updated.closeGestureMode != self.settings.closeGestureMode)
@@ -428,6 +430,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if gridChanged {
                     self.layoutStore.reflow(pageCapacity: updated.pageCapacity)
                 }
+                if displayModeChanged {
+                    let wasVisible = self.isOverlayVisible
+                    self.purgeWarmOverlay()
+                    if wasVisible {
+                        self.openOverlay()
+                    }
+                }
                 if sourcesChanged {
                     self.scanner.startWatching(
                         scanHomeContainers: updated.scanHomeContainers,
@@ -436,12 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self?.refreshCatalog()
                     }
                     self.refreshCatalog()
-                } else if gridChanged || iconScaleChanged {
+                } else if !displayModeChanged && (gridChanged || iconScaleChanged) {
                     if self.isOverlayVisible {
                         self.overlayController?.updateCatalog(self.apps, settings: self.settings)
                     } else if self.overlayController != nil {
                         self.catalogDirtyForWarmOverlay = true
                     }
+                } else if !displayModeChanged && inputChanged {
+                    self.overlayController?.updateInputSettings(self.settings)
                 }
 
                 if closeModeChanged {
