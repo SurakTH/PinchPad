@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsController: SettingsWindowController?
     private var interactiveState: InteractiveGestureState = .none
     private var warmPurgeWorkItem: DispatchWorkItem?
+    private var deepIdlePurgeWorkItem: DispatchWorkItem?
     private var catalogDirtyForWarmOverlay = false
     private var screenObserver: NSObjectProtocol?
     private var distributedToggleObserver: NSObjectProtocol?
@@ -99,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        deepIdlePurgeWorkItem?.cancel()
+        deepIdlePurgeWorkItem = nil
         if let distributedToggleObserver {
             DistributedNotificationCenter.default().removeObserver(distributedToggleObserver)
             self.distributedToggleObserver = nil
@@ -260,6 +263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func obtainOverlayController() -> (OverlayWindowController, NSScreen)? {
         warmPurgeWorkItem?.cancel()
         warmPurgeWorkItem = nil
+        deepIdlePurgeWorkItem?.cancel()
+        deepIdlePurgeWorkItem = nil
 
         guard let metrics = OverlayWindowController.currentScreenMetrics() else {
             return nil
@@ -289,9 +294,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func purgeWarmOverlay() {
         warmPurgeWorkItem?.cancel()
         warmPurgeWorkItem = nil
+        let hadOverlay = (overlayController != nil)
         overlayController?.teardown()
         overlayController = nil
         catalogDirtyForWarmOverlay = false
+        if hadOverlay {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                MemoryMonitor.reclaimFreedMemory()
+            }
+        }
     }
 
     private func makeOverlayController() -> OverlayWindowController? {
@@ -302,15 +313,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.interactiveState = .none
             self.updateGestureFilter()
-            IconCache.shared.trimMemoryCache(keeping: self.currentPageApps())
+            let currentApps = self.currentPageApps()
+            IconCache.shared.trimMemoryCache(keeping: currentApps)
+            if let firstApp = currentApps.first, IconCache.shared.cachedIcon(for: firstApp) == nil {
+                IconCache.shared.prewarmMemory(for: currentApps)
+            }
 
             self.warmPurgeWorkItem?.cancel()
-            let work = DispatchWorkItem { [weak self] in
+            let warmWork = DispatchWorkItem { [weak self] in
                 guard let self, !self.isOverlayVisible else { return }
                 self.purgeWarmOverlay()
             }
-            self.warmPurgeWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: work)
+            self.warmPurgeWorkItem = warmWork
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: warmWork)
+
+            self.deepIdlePurgeWorkItem?.cancel()
+            let deepWork = DispatchWorkItem { [weak self] in
+                guard let self, !self.isOverlayVisible else { return }
+                IconCache.shared.purgeMemoryCache()
+                WallpaperBackdropService.purgeCache()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    MemoryMonitor.reclaimFreedMemory()
+                }
+            }
+            self.deepIdlePurgeWorkItem = deepWork
+            DispatchQueue.main.asyncAfter(deadline: .now() + 300.0, execute: deepWork)
         }
         controller.onHideApp = { [weak self] _ in
             self?.refreshCatalog()
@@ -548,6 +575,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             ctrl.onClosed = { [weak self] in
                 self?.settingsController = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    MemoryMonitor.reclaimFreedMemory()
+                }
             }
 
             self.settingsController = ctrl

@@ -19,6 +19,13 @@ enum WallpaperBackdropService {
         }
     }
 
+    static func purgeCache() {
+        lock.lock()
+        cache.removeAll()
+        cacheOrder.removeAll()
+        lock.unlock()
+    }
+
     static func blurredWallpaper(for screen: NSScreen) -> CGImage? {
         guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
             return nil

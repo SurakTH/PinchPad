@@ -17,4 +17,8 @@ enum MemoryMonitor {
     static func formattedFootprint() -> String {
         String(format: "%.1f MB", physicalFootprintMB())
     }
+
+    static func reclaimFreedMemory() {
+        malloc_zone_pressure_relief(nil, 0)
+    }
 }
