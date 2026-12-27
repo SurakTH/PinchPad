@@ -21,7 +21,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsController: SettingsWindowController?
     private var interactiveState: InteractiveGestureState = .none
     private var warmPurgeWorkItem: DispatchWorkItem?
-    private var deepIdlePurgeWorkItem: DispatchWorkItem?
     private var screenChangeWorkItem: DispatchWorkItem?
     private var catalogDirtyForWarmOverlay = false
     private var screenObserver: NSObjectProtocol?
@@ -109,8 +108,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         screenChangeWorkItem?.cancel()
         screenChangeWorkItem = nil
-        deepIdlePurgeWorkItem?.cancel()
-        deepIdlePurgeWorkItem = nil
         if let distributedToggleObserver {
             DistributedNotificationCenter.default().removeObserver(distributedToggleObserver)
             self.distributedToggleObserver = nil
@@ -272,8 +269,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func obtainOverlayController() -> (OverlayWindowController, NSScreen)? {
         warmPurgeWorkItem?.cancel()
         warmPurgeWorkItem = nil
-        deepIdlePurgeWorkItem?.cancel()
-        deepIdlePurgeWorkItem = nil
 
         guard let metrics = OverlayWindowController.currentScreenMetrics() else {
             return nil
@@ -335,18 +330,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             self.warmPurgeWorkItem = warmWork
             DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: warmWork)
-
-            self.deepIdlePurgeWorkItem?.cancel()
-            let deepWork = DispatchWorkItem { [weak self] in
-                guard let self, !self.isOverlayVisible else { return }
-                IconCache.shared.purgeMemoryCache()
-                WallpaperBackdropService.purgeCache()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    MemoryMonitor.reclaimFreedMemory()
-                }
-            }
-            self.deepIdlePurgeWorkItem = deepWork
-            DispatchQueue.main.asyncAfter(deadline: .now() + 300.0, execute: deepWork)
         }
         controller.onHideApp = { [weak self] _ in
             self?.refreshCatalog()

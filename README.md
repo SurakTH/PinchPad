@@ -25,14 +25,14 @@ A classic Launchpad-style full-screen app launcher for **macOS 26 (Tahoe)** and 
   - Native **`NSGlassEffectView`** (`effectIsInteractive` on macOS 27) for the centered Search capsule and scrollable folder modals.
 - **Real-Time macOS 15 Pinch & Spread Animation**:
   - Pinch in with 4 fingers to smoothly zoom and fade PinchPad in 1:1 from the exact center of the screen, or click the Dock / Menu Bar icon for a symmetric spring zoom.
-  - Includes **Centroid Guard** (ignores 4-finger Space / Mission Control swipes) and atomic idle filtering (zero main-thread wakeups when closed).
+  - Includes **Centroid Guard** (ignores 4-finger Space / Mission Control swipes), 2 ns fast-path exit for 1–3 finger touches, automatic Trackpad pause on system Sleep (0% Dark Wake), multi-trackpad device isolation, and atomic idle filtering (0% CPU & 0 idle wakeups/s when closed).
   - Choose in Settings whether to close by spreading 4 fingers or pinching 4 fingers again (to avoid triggering macOS's built-in Show Desktop gesture).
 - **Full-Screen Space Native (`LSUIElement`)**:
   - Clicking the pinned Dock icon or Menu Bar icon opens PinchPad directly over the active Desktop **or Full-Screen app Space** without jumping back to Desktop.
   - Stays out of `⌘ + Tab` and auto-dismisses cleanly when switching apps or swiping Spaces.
-- **Ultra-Low Memory Footprint (~10–15 MB Idle, < 1 ms Re-Open)**:
-  - Uses a **60-second Warm Pool** + **On-Demand Neighbor Page Population**: keeps the overlay window warm for 60 seconds after closing for instant `< 1 ms` re-opens, then automatically tears it down to drop idle `phys_footprint` back to ~10–15 MB.
-  - Zero-leak `Info.plist` scanning on a background queue (no permanent `CFBundle` cache retention) and automatic current-page icon cache trimming.
+- **Low Memory Footprint & Zero Idle CPU (~15 MB Startup / ~25–35 MB Idle After Use, `0.0%` CPU, `< 1 ms` Re-Open)**:
+  - Uses a **60-second Warm Pool** + **On-Demand Neighbor Page Population** + `malloc_zone_pressure_relief`: keeps the overlay window warm for 60 seconds after closing for instant `< 1 ms` re-opens, then tears down the window surface and reclaims freed heap pages while keeping current-page Retina icons warm for 0 ms frame-0 display.
+  - Zero-layout 120Hz 2-finger page swiping, pre-baked attributed text shadows, and zero-leak `Info.plist` scanning on a background queue (no permanent `CFBundle` cache retention).
 - **Full Grid, Folder, Mouse & Keyboard Management**:
   - Configurable grid (default `7×5`) with smooth 2-finger horizontal swipe pagination, **Mouse Wheel Vertical Scroll** page-switching (works with standard mice & smooth-scroll tools, configurable in Settings), and **Remembers Your Last Page**.
   - Optional **Global Keyboard Shortcut** (off by default; record any custom combo or Function key like `F4` or `⌥+Space` in Settings — powered by Carbon HotKey with 0% CPU and no extra permissions).
@@ -55,7 +55,7 @@ brew install --cask SurakTH/pinchpad/pinchpad
 
 ### Direct Download (`.dmg`)
 
-Download `PinchPad-1.1.0-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
+Download `PinchPad-1.1.1-arm64.dmg` (and verify with `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/SurakTH/PinchPad/releases/latest), then drag `PinchPad.app` to `/Applications`.
 
 > **First-Launch Trust (Gatekeeper):** Because PinchPad is open-source and ad-hoc signed without a paid Apple Developer ID certificate, macOS may show a Gatekeeper notice on first launch. You can allow it natively in **System Settings → Privacy & Security → Open Anyway**, or build from source below.
 

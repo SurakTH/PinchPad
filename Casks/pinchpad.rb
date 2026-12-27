@@ -1,6 +1,6 @@
 cask "pinchpad" do
-  version "1.1.0"
-  sha256 "62cabfb0951084d71a1d9ad05622d2f410e2e33feabca1adf26679902ee77483"
+  version "1.1.1"
+  sha256 "6c28e647c8d27285908105b2cc07f2c8064e124c28b25262bf184468469a2908"
 
   url "https://github.com/SurakTH/PinchPad/releases/download/v#{version}/PinchPad-#{version}-arm64.dmg"
   name "PinchPad"
