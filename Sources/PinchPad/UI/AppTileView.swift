@@ -59,6 +59,7 @@ final class AppTileView: NSView {
     var onDragBegan: ((AppTileView, NSEvent) -> Void)?
     var onDragMoved: ((NSEvent) -> Void)?
     var onDragEnded: ((NSEvent) -> Void)?
+    var isHoverEnabled: (() -> Bool)?
 
     enum ContextAction {
         case open
@@ -139,11 +140,6 @@ final class AppTileView: NSView {
         titleLabel.textColor = NSColor.white.withAlphaComponent(0.96)
         titleLabel.maximumNumberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.wantsLayer = true
-        titleLabel.layer?.shadowColor = NSColor.black.withAlphaComponent(0.70).cgColor
-        titleLabel.layer?.shadowOffset = CGSize(width: 0, height: -1)
-        titleLabel.layer?.shadowRadius = 2.5
-        titleLabel.layer?.shadowOpacity = 1.0
         addSubview(titleLabel)
 
         configureContent()
@@ -183,10 +179,36 @@ final class AppTileView: NSView {
         )
     }
 
+    private static let titleShadow: NSShadow = {
+        let s = NSShadow()
+        s.shadowColor = NSColor.black.withAlphaComponent(0.72)
+        s.shadowOffset = NSSize(width: 0, height: -1)
+        s.shadowBlurRadius = 2.5
+        return s
+    }()
+
+    private static let titleParagraphStyle: NSParagraphStyle = {
+        let p = NSMutableParagraphStyle()
+        p.alignment = .center
+        p.lineBreakMode = .byTruncatingTail
+        return p
+    }()
+
+    private static let titleAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13, weight: .regular),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.96),
+        .shadow: titleShadow,
+        .paragraphStyle: titleParagraphStyle
+    ]
+
+    private func setTitle(_ text: String) {
+        titleLabel.attributedStringValue = NSAttributedString(string: text, attributes: Self.titleAttributes)
+    }
+
     private func configureContent() {
         switch content {
         case .app(let app):
-            titleLabel.stringValue = app.name
+            setTitle(app.name)
             iconImageView.imageScaling = .scaleProportionallyUpOrDown
             iconImageView.autoresizingMask = [.width, .height]
             iconImageView.frame = iconContainer.bounds
@@ -200,7 +222,7 @@ final class AppTileView: NSView {
             }
 
         case .folder(let folder, let apps):
-            titleLabel.stringValue = folder.name
+            setTitle(folder.name)
             let corner = floor(iconSize * 0.225)
             let squircle = NSView(frame: iconContainer.bounds)
             squircle.wantsLayer = true
@@ -229,7 +251,7 @@ final class AppTileView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways],
+            options: [.mouseEnteredAndExited, .activeInKeyWindow],
             owner: self,
             userInfo: nil
         )
@@ -238,6 +260,7 @@ final class AppTileView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard !isDragging, (isHoverEnabled?() ?? true) else { return }
         animateScale(1.05)
     }
 

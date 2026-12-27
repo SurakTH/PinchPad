@@ -71,6 +71,7 @@ static _Atomic bool g_allow_pinch_in = true;
 static _Atomic bool g_allow_spread_out = false;
 
 static bool g_tracking = false;
+static MTDeviceRef g_active_device = NULL;
 static int g_locked_dir = 0;
 static float g_initial_spread = 0.0f;
 static float g_smoothed_spread = 0.0f;
@@ -107,6 +108,7 @@ static bool ensure_framework_loaded(void) {
 
 static void reset_tracking_state(void) {
     g_tracking = false;
+    g_active_device = NULL;
     g_locked_dir = 0;
     g_initial_spread = 0.0f;
     g_smoothed_spread = 0.0f;
@@ -127,11 +129,19 @@ static void emit_gesture(int phase, int direction, float progress, float velocit
 }
 
 static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int numTouches, double timestamp, int frame) {
-    (void)device;
-    (void)timestamp;
     (void)frame;
 
     if (!atomic_load_explicit(&g_active_flag, memory_order_acquire)) {
+        return;
+    }
+
+    // Fast path for 1-3 finger touches (99% of daily trackpad usage)
+    if (!g_tracking && (!touches || numTouches < 4)) {
+        return;
+    }
+
+    // Multi-trackpad isolation: ignore other devices while one device owns an active gesture
+    if (g_active_device != NULL && g_active_device != device) {
         return;
     }
 
@@ -179,13 +189,13 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         }
     }
     float spread = spreadSum / (float)activeCount;
-    double now = monotonic_seconds();
 
     if (!g_tracking) {
         if (spread < 0.08f) {
             return;
         }
         g_tracking = true;
+        g_active_device = device;
         g_locked_dir = 0;
         g_initial_spread = spread;
         g_smoothed_spread = spread;
@@ -194,13 +204,15 @@ static void contact_frame_callback(MTDeviceRef device, MTTouch *touches, int num
         g_rejected_swipe = false;
         g_last_progress = 0.0f;
         g_last_velocity = 0.0f;
-        g_last_emit_time = now;
+        g_last_emit_time = (timestamp > 0.0) ? timestamp : monotonic_seconds();
         return;
     }
 
     if (g_rejected_swipe || g_initial_spread <= 0.001f) {
         return;
     }
+
+    double now = (timestamp > 0.0) ? timestamp : monotonic_seconds();
 
     g_smoothed_spread = g_smoothed_spread * 0.45f + spread * 0.55f;
     float delta = (g_smoothed_spread - g_initial_spread) / g_initial_spread;

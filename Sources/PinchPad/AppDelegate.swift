@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var interactiveState: InteractiveGestureState = .none
     private var warmPurgeWorkItem: DispatchWorkItem?
     private var deepIdlePurgeWorkItem: DispatchWorkItem?
+    private var screenChangeWorkItem: DispatchWorkItem?
     private var catalogDirtyForWarmOverlay = false
     private var screenObserver: NSObjectProtocol?
     private var distributedToggleObserver: NSObjectProtocol?
@@ -76,10 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
-            if !self.isOverlayVisible {
-                self.purgeWarmOverlay()
+            self.screenChangeWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if !self.isOverlayVisible {
+                    self.purgeWarmOverlay()
+                }
+                WallpaperBackdropService.prewarm(for: NSScreen.screens)
             }
-            WallpaperBackdropService.prewarm(for: NSScreen.screens)
+            self.screenChangeWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
         }
 
         setupMenuBar()
@@ -100,6 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        screenChangeWorkItem?.cancel()
+        screenChangeWorkItem = nil
         deepIdlePurgeWorkItem?.cancel()
         deepIdlePurgeWorkItem = nil
         if let distributedToggleObserver {

@@ -27,9 +27,18 @@ final class GestureManager {
     var onGestureEnd: ((_ direction: Int, _ progress: CGFloat, _ velocity: CGFloat) -> Void)?
 
     private(set) var isEnabled: Bool = false
+    private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
 
     init() {
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.isEnabled else { return }
+            lg_mt_stop()
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -41,6 +50,9 @@ final class GestureManager {
     }
 
     deinit {
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        }
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }

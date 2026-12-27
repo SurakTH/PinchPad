@@ -148,7 +148,8 @@ final class PaginatedGridView: NSView {
         if let dragged = draggedTile {
             dragged.alphaValue = 1.0
             draggedTile = nil
-            layoutPageViews(animated: false)
+            updatePagePositions(animated: false)
+            layoutPageTiles()
         }
     }
 
@@ -216,7 +217,8 @@ final class PaginatedGridView: NSView {
             }
         }
         if draggedTile == nil {
-            layoutPageViews(animated: false)
+            updatePagePositions(animated: false)
+            layoutPageTiles()
         }
     }
 
@@ -271,7 +273,8 @@ final class PaginatedGridView: NSView {
         }
 
         populatePage(currentPage)
-        layoutPageViews(animated: false)
+        updatePagePositions(animated: false)
+        layoutPageTiles()
         onPageChanged?(currentPage, pageCount)
     }
 
@@ -329,6 +332,10 @@ final class PaginatedGridView: NSView {
         tile.onContextAction = { [weak self] action, t in
             self?.handleContextAction(action, tile: t)
         }
+        tile.isHoverEnabled = { [weak self] in
+            guard let self else { return false }
+            return !self.isSwiping && self.draggedTile == nil
+        }
         if searchResults == nil {
             tile.onDragBegan = { [weak self] t, ev in
                 self?.beginDrag(tile: t, event: ev)
@@ -343,10 +350,9 @@ final class PaginatedGridView: NSView {
         return tile
     }
 
-    private func layoutPageViews(animated: Bool) {
+    private func updatePagePositions(animated: Bool) {
         let w = bounds.width
         let h = bounds.height
-        let m = gridMetrics()
 
         for (pIdx, pageView) in pageViews.enumerated() {
             let xOffset = CGFloat(pIdx - currentPage) * w + swipeOffsetX
@@ -360,7 +366,12 @@ final class PaginatedGridView: NSView {
             } else {
                 pageView.frame = targetFrame
             }
+        }
+    }
 
+    private func layoutPageTiles() {
+        let m = gridMetrics()
+        for pageView in pageViews where !pageView.subviews.isEmpty {
             for (eIdx, subview) in pageView.subviews.enumerated() {
                 subview.frame = frameForSlot(index: eIdx, metrics: m)
             }
@@ -378,7 +389,7 @@ final class PaginatedGridView: NSView {
         }
         swipeOffsetX = 0
         lastSwipeDeltaX = 0
-        layoutPageViews(animated: animated)
+        updatePagePositions(animated: animated)
         onPageChanged?(currentPage, totalPages)
     }
 
@@ -408,7 +419,7 @@ final class PaginatedGridView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -536,7 +547,7 @@ final class PaginatedGridView: NSView {
                 proposed = swipeOffsetX + deltaX * 0.28
             }
             swipeOffsetX = proposed
-            layoutPageViews(animated: false)
+            updatePagePositions(animated: false)
 
         case .ended, .cancelled:
             finishSwipe()
@@ -661,25 +672,26 @@ final class PaginatedGridView: NSView {
         let pt = convert(event.locationInWindow, from: nil)
         ghost.frame.origin = NSPoint(x: pt.x - dragOffsetInTile.x, y: pt.y - dragOffsetInTile.y)
 
+        let currentTiles = tiles(onPage: currentPage)
+
         // Edge page turn & indicator chevrons
         let edgeWidth: CGFloat = 56
         var edgeDir = 0
         if pt.x < edgeWidth && currentPage > 0 {
             edgeDir = -1
         } else if pt.x > bounds.width - edgeWidth {
-            let canCreatePage = (currentPage == totalPages - 1) && (tiles(onPage: currentPage).count > 1)
+            let canCreatePage = (currentPage == totalPages - 1) && (currentTiles.count > 1)
             if currentPage < totalPages - 1 || canCreatePage {
                 edgeDir = 1
             }
         }
 
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            leftEdgeChevron.animator().alphaValue = (edgeDir == -1) ? 0.9 : 0.0
-            rightEdgeChevron.animator().alphaValue = (edgeDir == 1) ? 0.9 : 0.0
-        }
-
         if edgeDir != lastEdgeDirection {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.15
+                leftEdgeChevron.animator().alphaValue = (edgeDir == -1) ? 0.9 : 0.0
+                rightEdgeChevron.animator().alphaValue = (edgeDir == 1) ? 0.9 : 0.0
+            }
             edgeTurnTimer?.invalidate()
             edgeTurnTimer = nil
             lastEdgeDirection = edgeDir
@@ -718,7 +730,7 @@ final class PaginatedGridView: NSView {
                 y: ghost.frame.minY + source.iconCenterPoint.y
             )
             var bestDist = folderHitRadius
-            for candidate in tiles(onPage: currentPage) where candidate !== source {
+            for candidate in currentTiles where candidate !== source {
                 let centerInSelf = convert(candidate.iconCenterPoint, from: candidate)
                 let distCursor = hypot(pt.x - centerInSelf.x, pt.y - centerInSelf.y)
                 let distGhost = hypot(ghostIconCenter.x - centerInSelf.x, ghostIconCenter.y - centerInSelf.y)
@@ -748,8 +760,7 @@ final class PaginatedGridView: NSView {
         // Step B — Anti-Dodge Reorder Dwell (0.18s)
         let col = max(0, min(columns - 1, Int((pt.x - m.originX) / m.cellW)))
         let row = max(0, min(rows - 1, Int((m.originY - pt.y) / m.cellH)))
-        let pageTiles = tiles(onPage: currentPage)
-        let nonDraggedCount = pageTiles.filter { $0 !== draggedTile }.count
+        let nonDraggedCount = currentTiles.filter { $0 !== draggedTile }.count
         let targetSlot = max(0, min(row * columns + col, nonDraggedCount))
 
         if targetSlot == previewSlot {
